@@ -574,71 +574,70 @@ impl Db {
         if !account_exists(&self.conn, &account)? {
             return Err(StorageError::UnknownAccount);
         }
-        self.conn.transaction(|tx| {
-            tx.execute(
-                "INSERT INTO threads (account_id, remote_id, latest_at_ms) VALUES (?1, ?2, ?3)
-                 ON CONFLICT(account_id, remote_id) DO UPDATE SET
-                    latest_at_ms = MAX(threads.latest_at_ms, excluded.latest_at_ms)",
-                params![account, thread_remote_id, internal_date_ms],
-            )?;
-            let row_id = thread_id(tx, &account, &thread_remote_id)?
-                .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-            tx.execute(
-                "INSERT INTO messages
-                    (account_id, remote_id, thread_id, from_name, from_email, subject, preview,
-                     recipients, internal_date_ms, unread, starred, has_attachment, folder, rfc_message_id)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
-                 ON CONFLICT(account_id, remote_id) DO UPDATE SET
-                    thread_id = excluded.thread_id,
-                    from_name = excluded.from_name,
-                    from_email = excluded.from_email,
-                    subject = excluded.subject,
-                    preview = excluded.preview,
-                    recipients = excluded.recipients,
-                    internal_date_ms = excluded.internal_date_ms,
-                    unread = excluded.unread,
-                    starred = excluded.starred,
-                    has_attachment = excluded.has_attachment,
-                    folder = excluded.folder,
-                    rfc_message_id = excluded.rfc_message_id",
-                params![
-                    account,
-                    remote_id,
-                    row_id,
-                    from_name,
-                    from_email,
-                    subject,
-                    preview,
-                    recipients,
-                    internal_date_ms,
-                    unread,
-                    starred,
-                    has_attachment,
-                    folder,
-                    rfc_message_id
-                ],
-            )?;
-            let message_row_id =
-                message_id(tx, &account, &remote_id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-            tx.execute(
-                "INSERT INTO message_bodies (message_id, plain, sanitized_html) VALUES (?1, ?2, ?3)
-                 ON CONFLICT(message_id) DO UPDATE SET
-                    plain = excluded.plain, sanitized_html = excluded.sanitized_html",
-                params![message_row_id, plain, html],
-            )?;
-            write_labels(tx, message_row_id, &account, &label_ids)?;
-            write_attachments(tx, message_row_id, &attachments)?;
-            write_search_row(
-                tx,
-                message_row_id,
-                &subject,
-                &sender,
-                &recipients,
-                &plain,
-            )?;
-            observe_contact(tx, &account, &from_email, &from_name, internal_date_ms)?;
-            Ok(())
-        })?;
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT INTO threads (account_id, remote_id, latest_at_ms) VALUES (?1, ?2, ?3)
+             ON CONFLICT(account_id, remote_id) DO UPDATE SET
+                latest_at_ms = MAX(threads.latest_at_ms, excluded.latest_at_ms)",
+            params![account, thread_remote_id, internal_date_ms],
+        )?;
+        let row_id =
+            thread_id(&tx, &account, &thread_remote_id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+        tx.execute(
+            "INSERT INTO messages
+                (account_id, remote_id, thread_id, from_name, from_email, subject, preview,
+                 recipients, internal_date_ms, unread, starred, has_attachment, folder, rfc_message_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+             ON CONFLICT(account_id, remote_id) DO UPDATE SET
+                thread_id = excluded.thread_id,
+                from_name = excluded.from_name,
+                from_email = excluded.from_email,
+                subject = excluded.subject,
+                preview = excluded.preview,
+                recipients = excluded.recipients,
+                internal_date_ms = excluded.internal_date_ms,
+                unread = excluded.unread,
+                starred = excluded.starred,
+                has_attachment = excluded.has_attachment,
+                folder = excluded.folder,
+                rfc_message_id = excluded.rfc_message_id",
+            params![
+                account,
+                remote_id,
+                row_id,
+                from_name,
+                from_email,
+                subject,
+                preview,
+                recipients,
+                internal_date_ms,
+                unread,
+                starred,
+                has_attachment,
+                folder,
+                rfc_message_id
+            ],
+        )?;
+        let message_row_id =
+            message_id(&tx, &account, &remote_id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+        tx.execute(
+            "INSERT INTO message_bodies (message_id, plain, sanitized_html) VALUES (?1, ?2, ?3)
+             ON CONFLICT(message_id) DO UPDATE SET
+                plain = excluded.plain, sanitized_html = excluded.sanitized_html",
+            params![message_row_id, plain, html],
+        )?;
+        write_labels(&tx, message_row_id, &account, &label_ids)?;
+        write_attachments(&tx, message_row_id, &attachments)?;
+        write_search_row(
+            &tx,
+            message_row_id,
+            &subject,
+            &sender,
+            &recipients,
+            &plain,
+        )?;
+        observe_contact(&tx, &account, &from_email, &from_name, internal_date_ms)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -771,29 +770,28 @@ impl Db {
     pub fn delete_message(&mut self, key: &MessageKey) -> Result<bool, StorageError> {
         let account = key.account.as_str().to_string();
         let remote_id = key.remote_id.clone();
-        let removed = self.conn.transaction(|tx| {
-            let Some(row_id) = message_id(tx, &account, &remote_id)? else {
-                return Ok(false);
-            };
-            let thread = thread_remote_of(tx, row_id)?;
-            tx.execute("DELETE FROM messages_fts WHERE rowid = ?1", params![row_id])?;
-            // Bodies, labels and attachments follow the message row by cascade.
-            tx.execute("DELETE FROM messages WHERE id = ?1", params![row_id])?;
-            let left: i64 = tx.query_row(
-                "SELECT COUNT(*) FROM messages WHERE thread_id =
-                    (SELECT id FROM threads WHERE account_id = ?1 AND remote_id = ?2)",
+        let tx = self.conn.transaction()?;
+        let Some(row_id) = message_id(&tx, &account, &remote_id)? else {
+            return Ok(false);
+        };
+        let thread = thread_remote_of(&tx, row_id)?;
+        tx.execute("DELETE FROM messages_fts WHERE rowid = ?1", params![row_id])?;
+        // Bodies, labels and attachments follow the message row by cascade.
+        tx.execute("DELETE FROM messages WHERE id = ?1", params![row_id])?;
+        let left: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM messages WHERE thread_id =
+                (SELECT id FROM threads WHERE account_id = ?1 AND remote_id = ?2)",
+            params![account, thread],
+            |row| row.get(0),
+        )?;
+        if left == 0 {
+            tx.execute(
+                "DELETE FROM threads WHERE account_id = ?1 AND remote_id = ?2",
                 params![account, thread],
-                |row| row.get(0),
             )?;
-            if left == 0 {
-                tx.execute(
-                    "DELETE FROM threads WHERE account_id = ?1 AND remote_id = ?2",
-                    params![account, thread],
-                )?;
-            }
-            Ok(true)
-        })?;
-        Ok(removed)
+        }
+        tx.commit()?;
+        Ok(true)
     }
 
     /// One change from a provider batch. The bool says whether it touched a row.
@@ -848,69 +846,70 @@ impl Db {
         let unread = changes.unread;
         let starred = changes.starred;
         let trash = changes.trash;
-        let touched = self.conn.transaction(|tx| {
-            let Some(row_id) = message_id(tx, &account, &remote_id)? else {
-                return Ok(false);
+        let tx = self.conn.transaction()?;
+        let Some(row_id) = message_id(&tx, &account, &remote_id)? else {
+            // A change for a message the cache never saw is skipped rather than
+            // resurrected, and the caller counts it.
+            return Ok(false);
+        };
+        if let Some(unread) = unread {
+            tx.execute(
+                "UPDATE messages SET unread = ?2 WHERE id = ?1",
+                params![row_id, unread],
+            )?;
+        }
+        if let Some(starred) = starred {
+            tx.execute(
+                "UPDATE messages SET starred = ?2 WHERE id = ?1",
+                params![row_id, starred],
+            )?;
+        }
+        if let Some(trash) = trash {
+            let current: String = tx.query_row(
+                "SELECT folder FROM messages WHERE id = ?1",
+                params![row_id],
+                |row| row.get(0),
+            )?;
+            let next = if trash {
+                Some("trash")
+            } else if current == "trash" {
+                Some("inbox")
+            } else {
+                None
             };
-            if let Some(unread) = unread {
+            if let Some(next) = next {
                 tx.execute(
-                    "UPDATE messages SET unread = ?2 WHERE id = ?1",
-                    params![row_id, unread],
+                    "UPDATE messages SET folder = ?2 WHERE id = ?1",
+                    params![row_id, next],
                 )?;
             }
-            if let Some(starred) = starred {
-                tx.execute(
-                    "UPDATE messages SET starred = ?2 WHERE id = ?1",
-                    params![row_id, starred],
-                )?;
+        }
+        for label_id in &remove {
+            if label_id.is_empty() {
+                continue;
             }
-            if let Some(trash) = trash {
-                let current: String = tx.query_row(
-                    "SELECT folder FROM messages WHERE id = ?1",
-                    params![row_id],
-                    |row| row.get(0),
-                )?;
-                let next = if trash {
-                    Some("trash")
-                } else if current == "trash" {
-                    Some("inbox")
-                } else {
-                    None
-                };
-                if let Some(next) = next {
-                    tx.execute(
-                        "UPDATE messages SET folder = ?2 WHERE id = ?1",
-                        params![row_id, next],
-                    )?;
-                }
+            tx.execute(
+                "DELETE FROM message_labels WHERE message_id = ?1 AND label_id = ?2",
+                params![row_id, label_id],
+            )?;
+        }
+        for label_id in &add {
+            if label_id.is_empty() {
+                continue;
             }
-            for label_id in &remove {
-                if label_id.is_empty() {
-                    continue;
-                }
-                tx.execute(
-                    "DELETE FROM message_labels WHERE message_id = ?1 AND label_id = ?2",
-                    params![row_id, label_id],
-                )?;
-            }
-            for label_id in &add {
-                if label_id.is_empty() {
-                    continue;
-                }
-                tx.execute(
-                    "INSERT INTO message_labels (message_id, label_id) VALUES (?1, ?2)
-                     ON CONFLICT(message_id, label_id) DO NOTHING",
-                    params![row_id, label_id],
-                )?;
-                tx.execute(
-                    "INSERT INTO labels (account_id, label_id, name) VALUES (?1, ?2, ?3)
-                     ON CONFLICT(account_id, label_id) DO NOTHING",
-                    params![account, label_id, label_id],
-                )?;
-            }
-            Ok(true)
-        })?;
-        Ok(touched)
+            tx.execute(
+                "INSERT INTO message_labels (message_id, label_id) VALUES (?1, ?2)
+                 ON CONFLICT(message_id, label_id) DO NOTHING",
+                params![row_id, label_id],
+            )?;
+            tx.execute(
+                "INSERT INTO labels (account_id, label_id, name) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(account_id, label_id) DO NOTHING",
+                params![account, label_id, label_id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(true)
     }
 
     pub fn save_draft(
@@ -930,43 +929,42 @@ impl Db {
             .chain(draft.bcc.iter())
             .cloned()
             .collect();
-        self.conn.transaction(|tx| {
-            tx.execute(
-                "INSERT INTO drafts
-                    (account_id, local_id, remote_id, to_emails, cc_emails, bcc_emails, subject, plain,
-                     in_reply_to, message_refs, thread_remote_id, updated_at_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
-                 ON CONFLICT(account_id, local_id) DO UPDATE SET
-                    remote_id = excluded.remote_id,
-                    to_emails = excluded.to_emails,
-                    cc_emails = excluded.cc_emails,
-                    bcc_emails = excluded.bcc_emails,
-                    subject = excluded.subject,
-                    plain = excluded.plain,
-                    in_reply_to = excluded.in_reply_to,
-                    message_refs = excluded.message_refs,
-                    thread_remote_id = excluded.thread_remote_id,
-                    updated_at_ms = excluded.updated_at_ms",
-                params![
-                    account,
-                    draft.local_id,
-                    draft.remote_id,
-                    join_lines(&draft.to),
-                    join_lines(&draft.cc),
-                    join_lines(&draft.bcc),
-                    draft.subject,
-                    draft.plain,
-                    draft.in_reply_to,
-                    join_lines(&draft.references),
-                    thread_remote_id,
-                    seen_ms
-                ],
-            )?;
-            for address in &recipients {
-                observe_contact(tx, &account, address, "", seen_ms)?;
-            }
-            Ok(())
-        })?;
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT INTO drafts
+                (account_id, local_id, remote_id, to_emails, cc_emails, bcc_emails, subject, plain,
+                 in_reply_to, message_refs, thread_remote_id, updated_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+             ON CONFLICT(account_id, local_id) DO UPDATE SET
+                remote_id = excluded.remote_id,
+                to_emails = excluded.to_emails,
+                cc_emails = excluded.cc_emails,
+                bcc_emails = excluded.bcc_emails,
+                subject = excluded.subject,
+                plain = excluded.plain,
+                in_reply_to = excluded.in_reply_to,
+                message_refs = excluded.message_refs,
+                thread_remote_id = excluded.thread_remote_id,
+                updated_at_ms = excluded.updated_at_ms",
+            params![
+                account,
+                draft.local_id,
+                draft.remote_id,
+                join_lines(&draft.to),
+                join_lines(&draft.cc),
+                join_lines(&draft.bcc),
+                draft.subject,
+                draft.plain,
+                draft.in_reply_to,
+                join_lines(&draft.references),
+                thread_remote_id,
+                seen_ms
+            ],
+        )?;
+        for address in &recipients {
+            observe_contact(&tx, &account, address, "", seen_ms)?;
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -1213,22 +1211,21 @@ impl Db {
     /// calls it, which is what keeps a reconcile from deleting mail.
     pub fn delete_account(&mut self, account: &AccountId) -> Result<bool, StorageError> {
         let account = account.as_str().to_string();
-        let removed = self.conn.transaction(|tx| {
-            let ids = {
-                let mut stmt = tx.prepare("SELECT id FROM messages WHERE account_id = ?1")?;
-                let rows = stmt.query_map(params![account], |row| row.get::<_, i64>(0))?;
-                let mut ids = Vec::new();
-                for row in rows {
-                    ids.push(row?);
-                }
-                ids
-            };
-            for id in ids {
-                tx.execute("DELETE FROM messages_fts WHERE rowid = ?1", params![id])?;
+        let tx = self.conn.transaction()?;
+        let ids = {
+            let mut stmt = tx.prepare("SELECT id FROM messages WHERE account_id = ?1")?;
+            let rows = stmt.query_map(params![account], |row| row.get::<_, i64>(0))?;
+            let mut ids = Vec::new();
+            for row in rows {
+                ids.push(row?);
             }
-            let removed = tx.execute("DELETE FROM accounts WHERE account_id = ?1", params![account])?;
-            Ok(removed)
-        })?;
+            ids
+        };
+        for id in ids {
+            tx.execute("DELETE FROM messages_fts WHERE rowid = ?1", params![id])?;
+        }
+        let removed = tx.execute("DELETE FROM accounts WHERE account_id = ?1", params![account])?;
+        tx.commit()?;
         Ok(removed > 0)
     }
 }

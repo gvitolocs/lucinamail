@@ -149,14 +149,15 @@ impl Db {
 fn apply(migration: &Migration, conn: &mut Connection) -> Result<(), StorageError> {
     let version = migration.version;
     let applied_at = Utc::now().timestamp_millis();
-    conn.transaction(|tx| {
-        tx.execute_batch(migration.sql)?;
-        tx.execute(
-            "INSERT INTO schema_migrations (version, applied_at_ms) VALUES (?1, ?2)",
-            params![version, applied_at],
-        )?;
-        Ok(())
-    })?;
+    let tx = conn.transaction()?;
+    tx.execute_batch(migration.sql)?;
+    tx.execute(
+        "INSERT INTO schema_migrations (version, applied_at_ms) VALUES (?1, ?2)",
+        params![version, applied_at],
+    )?;
+    // Dropping the guard without committing is the rollback, so a migration
+    // that fails halfway records nothing.
+    tx.commit()?;
     Ok(())
 }
 
@@ -224,7 +225,7 @@ mod tests {
         let path = temp_path("forward-only");
         {
             let db = Db::open(&path).expect("open");
-            db.connection_mut()
+            db.connection()
                 .execute(
                     "INSERT INTO schema_migrations (version, applied_at_ms) VALUES (?1, ?2)",
                     params![CURRENT + 3, 0],
