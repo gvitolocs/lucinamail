@@ -1,0 +1,13 @@
+[package]
+name = "mail-gmail"
+description = "Contract C04. Gmail provider implementing mail_core::MailProvider."
+edition = "2021"
+license.workspace = true
+rust-version.workspace = true
+version.workspace = true
+authors.workspace = true
+
+[dependencies]
+mail-core = { path = "../../crates/mail-core" }
+async-trait = { workspace = true }
+chrono = { workspace = true }
