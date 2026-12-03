@@ -1,0 +1,9 @@
+[package]
+name = "zm-004"
+description = "ZM-R004 port of the Zero home landing screen into plain data, state and commands"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+mail-core = { path = "../../crates/mail-core" }
