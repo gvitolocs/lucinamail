@@ -1,0 +1,9 @@
+[package]
+name = "mail-mcp"
+description = "ZM-R003 port of the Zero mail agent tools and assistant plumbing behind an explicit local grant"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+mail-core = { path = "../../crates/mail-core" }
