@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["crates/mail-core"]
+
+[workspace.package]
+edition = "2021"
+license = "MIT OR Apache-2.0"
+rust-version = "1.85"
+version = "0.1.0"
+authors = ["Giuseppe Vitolo"]
+
+[workspace.dependencies]
+async-trait = "0.1"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+mail-core = { path = "crates/mail-core" }
