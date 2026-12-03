@@ -1,0 +1,11 @@
+[package]
+name = "mail-screen"
+description = "LucinaMail screen state for the inbox, the reader and compose (lane zf-r004)"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+authors = ["Giuseppe Vitolo"]
+
+[dependencies]
+mail-core = { path = "../../crates/mail-core" }
