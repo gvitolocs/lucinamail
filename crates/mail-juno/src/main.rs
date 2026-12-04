@@ -67,7 +67,7 @@ fn help() -> &'static str {
      lucinamail read <account> <uid>\n\
      lucinamail send <account> <to> <subject> <body words...> [--attach=file]\n\
      \n\
-     An account is /data/lucina/mail/<name>.account with user, password, imap and smtp."
+     An account is /data/lucina/mail/<name>.account. A password account has user and password. A Gmail sign-in has auth=xoauth2, refresh_token, client_id and client_secret."
 }
 
 fn status() -> Result<(), String> {
@@ -76,7 +76,7 @@ fn status() -> Result<(), String> {
     let accounts = load_all(&dir)?;
     if accounts.is_empty() {
         println!("No account in {}.", dir.display());
-        println!("A file named <name>.account holds user, password, imap and smtp.");
+        println!("A file named <name>.account holds the mailbox. Gmail uses auth=xoauth2.");
         println!("Gmail's servers are imap.gmail.com:993 and smtp.gmail.com:465.");
         return Ok(());
     }

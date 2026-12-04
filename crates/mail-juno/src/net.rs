@@ -57,9 +57,15 @@ impl Imap {
             return Err(greet.trim().to_string());
         }
         let mut imap = Self { reader, tag: 0 };
-        let user = proto::imap_quote(&account.user);
-        let password = proto::imap_quote(&account.password);
-        imap.command(&format!("LOGIN {user} {password}"))?;
+        if account.auth == "xoauth2" {
+            let token = access_token(account)?;
+            let sasl = xoauth2(&account.user, &token);
+            imap.command(&format!("AUTHENTICATE XOAUTH2 {sasl}"))?;
+        } else {
+            let user = proto::imap_quote(&account.user);
+            let password = proto::imap_quote(&account.password);
+            imap.command(&format!("LOGIN {user} {password}"))?;
+        }
         imap.command("SELECT INBOX")?;
         Ok(imap)
     }
@@ -81,6 +87,11 @@ impl Imap {
                 raw.push_str(&String::from_utf8_lossy(&literal));
                 continue;
             }
+            if line.starts_with('+') {
+                write!(self.reader.get_mut(), "\r\n").map_err(|e| e.to_string())?;
+                self.reader.get_mut().flush().map_err(|e| e.to_string())?;
+                continue;
+            }
             if let Some(rest) = line.strip_prefix(&tag) {
                 let rest = rest.trim_start();
                 if rest.starts_with("OK") {
@@ -100,6 +111,77 @@ pub struct Listed {
     pub from_email: String,
     pub subject: String,
     pub date: String,
+}
+
+fn xoauth2(user: &str, token: &str) -> String {
+    let raw = format!("user={user}\x01auth=Bearer {token}\x01\x01");
+    proto::b64_encode(raw.as_bytes())
+}
+
+fn access_token(account: &Account) -> Result<String, String> {
+    let body = format!(
+        "client_id={}&client_secret={}&refresh_token={}&grant_type=refresh_token",
+        urlencode(&account.client_id),
+        urlencode(&account.client_secret),
+        urlencode(&account.refresh_token),
+    );
+    let reply = https_post(
+        "oauth2.googleapis.com",
+        "/token",
+        "application/x-www-form-urlencoded",
+        &body,
+    )?;
+    json_string(&reply, "access_token").ok_or_else(|| "Google did not return an access token".to_string())
+}
+
+fn json_string(body: &str, key: &str) -> Option<String> {
+    let needle = format!("\"{key}\"");
+    let at = body.find(&needle)?;
+    let rest = body[at + needle.len()..].trim_start_matches(|c: char| c == ':' || c.is_whitespace());
+    let rest = rest.strip_prefix('"')?;
+    let end = rest.find('"')?;
+    Some(rest[..end].to_string())
+}
+
+fn urlencode(text: &str) -> String {
+    let mut out = String::new();
+    for b in text.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+fn https_post(host: &str, path: &str, content_type: &str, body: &str) -> Result<String, String> {
+    let mut reader = connect(host, 443)?;
+    write!(
+        reader.get_mut(),
+        "POST {path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .map_err(|e| e.to_string())?;
+    reader.get_mut().flush().map_err(|e| e.to_string())?;
+    let mut raw = Vec::new();
+    let mut buf = [0u8; 4096];
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => raw.extend_from_slice(&buf[..n]),
+            Err(e)
+                if e.kind() == std::io::ErrorKind::UnexpectedEof
+                    || e.to_string().contains("close_notify") =>
+            {
+                break;
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    let text = String::from_utf8_lossy(&raw);
+    let body = text.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or(&text);
+    Ok(body.to_string())
 }
 
 pub fn probe() -> Result<String, String> {
@@ -129,21 +211,36 @@ pub fn list_inbox(account: &Account, count: usize) -> Result<Vec<Listed>, String
     Ok(parse_list(&raw))
 }
 
+#[cfg(test)]
+mod tests {
+    use super::parse_list;
+
+    #[test]
+    fn a_gmail_fetch_line_keeps_the_uid() {
+        let raw = "* 32 FETCH (UID 32 BODY[HEADER.FIELDS (FROM SUBJECT DATE)] {40}\r\nFrom: Ada <ada@example.com>\r\nSubject: Hello\r\n\r\n)\r\n";
+        let rows = parse_list(raw);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].uid, 32);
+        assert_eq!(rows[0].subject, "Hello");
+        assert_eq!(rows[0].from_email, "ada@example.com");
+    }
+}
+
 fn parse_list(raw: &str) -> Vec<Listed> {
     let mut out = Vec::new();
     for block in raw.split("* ") {
         let uid = block
             .split_whitespace()
-            .skip_while(|w| *w != "UID")
+            .skip_while(|w| w.trim_start_matches('(') != "UID")
             .nth(1)
-            .and_then(|w| w.trim_end_matches(')').parse().ok());
+            .and_then(|w| w.trim_matches(|c| c == '(' || c == ')').parse().ok());
         let Some(uid) = uid else { continue };
         let (from_name, from_email) = proto::split_from(&proto::header_value(block, "From"));
         out.push(Listed {
             uid,
-            from_name,
+            from_name: proto::decode_words(&from_name),
             from_email,
-            subject: proto::header_value(block, "Subject"),
+            subject: proto::decode_words(&proto::header_value(block, "Subject")),
             date: proto::header_value(block, "Date"),
         });
     }
@@ -177,13 +274,19 @@ pub fn send(account: &Account, message: &Outgoing<'_>) -> Result<(), String> {
     let mut reader = connect(&account.smtp_host, account.smtp_port)?;
     smtp_expect(&mut reader, 220)?;
     smtp_cmd(&mut reader, "EHLO juno", 250)?;
-    smtp_cmd(&mut reader, "AUTH LOGIN", 334)?;
-    smtp_cmd(&mut reader, &proto::b64_encode(account.user.as_bytes()), 334)?;
-    smtp_cmd(
-        &mut reader,
-        &proto::b64_encode(account.password.as_bytes()),
-        235,
-    )?;
+    if account.auth == "xoauth2" {
+        let token = access_token(account)?;
+        let sasl = xoauth2(&account.user, &token);
+        smtp_cmd(&mut reader, &format!("AUTH XOAUTH2 {sasl}"), 235)?;
+    } else {
+        smtp_cmd(&mut reader, "AUTH LOGIN", 334)?;
+        smtp_cmd(&mut reader, &proto::b64_encode(account.user.as_bytes()), 334)?;
+        smtp_cmd(
+            &mut reader,
+            &proto::b64_encode(account.password.as_bytes()),
+            235,
+        )?;
+    }
     smtp_cmd(&mut reader, &format!("MAIL FROM:<{}>", account.user), 250)?;
     smtp_cmd(&mut reader, &format!("RCPT TO:<{}>", message.to), 250)?;
     smtp_cmd(&mut reader, "DATA", 354)?;

@@ -161,6 +161,47 @@ fn qp_decode(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+pub fn decode_words(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("=?") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let Some(q1) = after.find('?') else {
+            out.push_str(rest);
+            return out;
+        };
+        let after_charset = &after[q1 + 1..];
+        let Some(q2) = after_charset.find('?') else {
+            out.push_str(rest);
+            return out;
+        };
+        let encoding = &after_charset[..q2];
+        let payload_and_end = &after_charset[q2 + 1..];
+        let Some(end) = payload_and_end.find("?=") else {
+            out.push_str(rest);
+            return out;
+        };
+        let payload = &payload_and_end[..end];
+        let decoded = match encoding.to_ascii_uppercase().as_str() {
+            "B" => b64_decode(payload)
+                .ok()
+                .and_then(|bytes| String::from_utf8(bytes).ok())
+                .unwrap_or_else(|| payload.to_string()),
+            "Q" => qp_decode(&payload.replace('_', " ")),
+            _ => payload.to_string(),
+        };
+        out.push_str(&decoded);
+        rest = &payload_and_end[end + 2..];
+        let trimmed = rest.trim_start();
+        if trimmed.starts_with("=?") {
+            rest = trimmed;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 fn decode_part(headers: &str, body: &str) -> String {
     let encoding = header_value(headers, "Content-Transfer-Encoding");
     match encoding.to_ascii_lowercase().as_str() {
@@ -335,6 +376,14 @@ mod tests {
         assert_eq!(literal_len("* 1 FETCH (BODY[] {4}\r\n"), Some(4));
         assert_eq!(literal_len("* SEARCH 1 2\r\n"), None);
         assert_eq!(search_uids("* SEARCH 10 11 12\r\n"), vec![10, 11, 12]);
+        assert_eq!(
+            decode_words("=?UTF-8?Q?Din_bestilling?="),
+            "Din bestilling"
+        );
+        assert_eq!(
+            decode_words("=?utf-8?b?TsOmc3RlbiBmw6ZyZGlnIQ==?= more"),
+            "Næsten færdig! more"
+        );
     }
 
     #[test]

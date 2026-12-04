@@ -7,7 +7,12 @@ use std::path::{Path, PathBuf};
 pub struct Account {
     pub name: String,
     pub user: String,
+    /// `password` or `xoauth2`.
+    pub auth: String,
     pub password: String,
+    pub refresh_token: String,
+    pub client_id: String,
+    pub client_secret: String,
     pub imap_host: String,
     pub imap_port: u16,
     pub smtp_host: String,
@@ -60,6 +65,10 @@ fn load_file(path: &Path) -> Result<Account, String> {
 pub fn parse_account(name: &str, text: &str) -> Result<Account, String> {
     let mut user = None;
     let mut password = None;
+    let mut auth = "password".to_string();
+    let mut refresh_token = None;
+    let mut client_id = None;
+    let mut client_secret = None;
     let mut imap = "imap.gmail.com:993".to_string();
     let mut smtp = "smtp.gmail.com:465".to_string();
     for (n, line) in text.lines().enumerate() {
@@ -74,6 +83,10 @@ pub fn parse_account(name: &str, text: &str) -> Result<Account, String> {
         match key.trim() {
             "user" => user = Some(value),
             "password" => password = Some(value),
+            "auth" => auth = value,
+            "refresh_token" => refresh_token = Some(value),
+            "client_id" => client_id = Some(value),
+            "client_secret" => client_secret = Some(value),
             "imap" => imap = value,
             "smtp" => smtp = value,
             other => return Err(format!("line {}: unknown key {other}", n + 1)),
@@ -81,10 +94,28 @@ pub fn parse_account(name: &str, text: &str) -> Result<Account, String> {
     }
     let (imap_host, imap_port) = split_host(&imap, 993)?;
     let (smtp_host, smtp_port) = split_host(&smtp, 465)?;
+    if auth == "xoauth2" {
+        refresh_token = refresh_token.or(password.clone());
+        if client_id.as_deref().unwrap_or("").is_empty() || client_secret.as_deref().unwrap_or("").is_empty() {
+            return Err("xoauth2 needs client_id and client_secret".into());
+        }
+    }
     Ok(Account {
         name: name.to_string(),
         user: user.ok_or("missing user")?,
-        password: password.ok_or("missing password")?,
+        auth: auth.clone(),
+        password: if auth == "password" {
+            password.ok_or("missing password")?
+        } else {
+            String::new()
+        },
+        refresh_token: if auth == "xoauth2" {
+            refresh_token.ok_or("missing refresh_token")?
+        } else {
+            String::new()
+        },
+        client_id: client_id.unwrap_or_default(),
+        client_secret: client_secret.unwrap_or_default(),
         imap_host,
         imap_port,
         smtp_host,
@@ -120,5 +151,19 @@ mod tests {
         assert_eq!(account.imap_port, 993);
         assert_eq!(account.smtp_host, "smtp.gmail.com");
         assert_eq!(account.smtp_port, 465);
+        assert_eq!(account.auth, "password");
+    }
+
+    #[test]
+    fn xoauth2_keeps_the_refresh_token_out_of_the_password() {
+        let account = parse_account(
+            "mylucina20",
+            "user=mylucina20@gmail.com\nauth=xoauth2\nrefresh_token=rt\nclient_id=id\nclient_secret=sec\n",
+        )
+        .unwrap();
+        assert_eq!(account.auth, "xoauth2");
+        assert_eq!(account.password, "");
+        assert_eq!(account.refresh_token, "rt");
+        assert_eq!(account.client_id, "id");
     }
 }
