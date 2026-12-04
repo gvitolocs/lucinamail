@@ -13,6 +13,9 @@ pub struct Account {
     pub refresh_token: String,
     pub client_id: String,
     pub client_secret: String,
+    /// Host and path of the OAuth token endpoint. Gmail is the default.
+    pub token_host: String,
+    pub token_path: String,
     pub imap_host: String,
     pub imap_port: u16,
     pub smtp_host: String,
@@ -139,6 +142,7 @@ pub fn parse_account(name: &str, text: &str) -> Result<Account, String> {
     let mut refresh_token = None;
     let mut client_id = None;
     let mut client_secret = None;
+    let mut token = "https://oauth2.googleapis.com/token".to_string();
     let mut imap = "imap.gmail.com:993".to_string();
     let mut smtp = "smtp.gmail.com:465".to_string();
     for (n, line) in text.lines().enumerate() {
@@ -157,6 +161,7 @@ pub fn parse_account(name: &str, text: &str) -> Result<Account, String> {
             "refresh_token" => refresh_token = Some(value),
             "client_id" => client_id = Some(value),
             "client_secret" => client_secret = Some(value),
+            "token" => token = value,
             "imap" => imap = value,
             "smtp" => smtp = value,
             other => return Err(format!("line {}: unknown key {other}", n + 1)),
@@ -166,10 +171,11 @@ pub fn parse_account(name: &str, text: &str) -> Result<Account, String> {
     let (smtp_host, smtp_port) = split_host(&smtp, 465)?;
     if auth == "xoauth2" {
         refresh_token = refresh_token.or(password.clone());
-        if client_id.as_deref().unwrap_or("").is_empty() || client_secret.as_deref().unwrap_or("").is_empty() {
-            return Err("xoauth2 needs client_id and client_secret".into());
+        if client_id.as_deref().unwrap_or("").is_empty() {
+            return Err("xoauth2 needs a client_id".into());
         }
     }
+    let (token_host, token_path) = split_url(&token)?;
     Ok(Account {
         name: name.to_string(),
         user: user.ok_or("missing user")?,
@@ -186,11 +192,27 @@ pub fn parse_account(name: &str, text: &str) -> Result<Account, String> {
         },
         client_id: client_id.unwrap_or_default(),
         client_secret: client_secret.unwrap_or_default(),
+        token_host,
+        token_path,
         imap_host,
         imap_port,
         smtp_host,
         smtp_port,
     })
+}
+
+
+fn split_url(value: &str) -> Result<(String, String), String> {
+    let rest = value
+        .strip_prefix("https://")
+        .ok_or_else(|| format!("token address must be https: {value}"))?;
+    let (host, path) = rest
+        .split_once('/')
+        .ok_or_else(|| format!("token address needs a path: {value}"))?;
+    if host.is_empty() || path.is_empty() {
+        return Err(format!("token address needs a host and a path: {value}"));
+    }
+    Ok((host.to_string(), format!("/{path}")))
 }
 
 fn split_host(value: &str, default_port: u16) -> Result<(String, u16), String> {
@@ -235,6 +257,24 @@ mod tests {
         assert_eq!(account.password, "");
         assert_eq!(account.refresh_token, "rt");
         assert_eq!(account.client_id, "id");
+        assert_eq!(account.token_host, "oauth2.googleapis.com");
+        assert_eq!(account.token_path, "/token");
+    }
+
+    #[test]
+    fn outlook_can_omit_the_client_secret() {
+        let account = parse_account(
+            "givi",
+            "user=givi@au.dk\nauth=xoauth2\nrefresh_token=rt\nclient_id=id\ntoken=https://login.microsoftonline.com/organizations/oauth2/v2.0/token\nimap=outlook.office365.com:993\nsmtp=smtp.office365.com:587\n",
+        )
+        .unwrap();
+        assert_eq!(account.user, "givi@au.dk");
+        assert_eq!(account.client_secret, "");
+        assert_eq!(account.token_host, "login.microsoftonline.com");
+        assert_eq!(account.token_path, "/organizations/oauth2/v2.0/token");
+        assert_eq!(account.imap_host, "outlook.office365.com");
+        assert_eq!(account.smtp_host, "smtp.office365.com");
+        assert_eq!(account.smtp_port, 587);
     }
 
     #[test]

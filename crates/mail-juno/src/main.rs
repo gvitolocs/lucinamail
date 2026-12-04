@@ -71,7 +71,7 @@ fn help() -> &'static str {
      An account is a <name>.account file. LUCINAMAIL_DIR overrides the folder.
      On Juno the folder is /data/lucina/mail. On Linux it is ~/.config/lucinamail.
      On macOS it is ~/Library/Application Support/LucinaMail. On Windows it is %APPDATA%\\LucinaMail.
-     A password account has user and password. A Gmail sign-in has auth=xoauth2, refresh_token, client_id and client_secret."
+     A password account has user and password. A Gmail sign-in has auth=xoauth2, refresh_token, client_id and client_secret. Outlook uses the same sign-in with token set to the Microsoft address, and client_secret may be empty."
 }
 
 fn status() -> Result<(), String> {

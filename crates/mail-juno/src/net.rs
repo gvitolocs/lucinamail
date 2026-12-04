@@ -119,19 +119,26 @@ fn xoauth2(user: &str, token: &str) -> String {
 }
 
 fn access_token(account: &Account) -> Result<String, String> {
-    let body = format!(
-        "client_id={}&client_secret={}&refresh_token={}&grant_type=refresh_token",
+    let mut body = format!(
+        "client_id={}&refresh_token={}&grant_type=refresh_token",
         urlencode(&account.client_id),
-        urlencode(&account.client_secret),
         urlencode(&account.refresh_token),
     );
+    if !account.client_secret.is_empty() {
+        body.push_str(&format!("&client_secret={}", urlencode(&account.client_secret)));
+    }
     let reply = https_post(
-        "oauth2.googleapis.com",
-        "/token",
+        &account.token_host,
+        &account.token_path,
         "application/x-www-form-urlencoded",
         &body,
     )?;
-    json_string(&reply, "access_token").ok_or_else(|| "Google did not return an access token".to_string())
+    json_string(&reply, "access_token").ok_or_else(|| {
+        let err = json_string(&reply, "error_description")
+            .or_else(|| json_string(&reply, "error"))
+            .unwrap_or_else(|| "no access token".to_string());
+        format!("the mail sign-in failed: {err}")
+    })
 }
 
 fn json_string(body: &str, key: &str) -> Option<String> {
