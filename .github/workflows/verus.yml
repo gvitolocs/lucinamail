@@ -13,6 +13,7 @@ jobs:
       - name: Install Verus 0.2026.11.02.8bf68ee
         run: |
           set -euo pipefail
+          rustup toolchain install 1.99.1-x86_64-unknown-linux-gnu
           release=0.2026.11.02.8bf68ee
           curl -fsSL --retry 5 -o verus.zip \
             "https://github.com/verus-lang/verus/releases/download/release%2F${release}/verus-${release}-x86-linux.zip"
