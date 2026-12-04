@@ -4,6 +4,8 @@ LucinaMail is a mail application. It opens your inbox, reads a message, and send
 
 It is part of Lucina, and it is also an application you can install on its own. It runs on Juno, Mac, Linux and Windows.
 
+An agent can handle the same mail. Every action is one command, and the answer is plain text on one line or one line per message, so an agent can read it without a browser.
+
 ## Your mailbox
 
 Your account stays on your computer.
@@ -17,15 +19,19 @@ You can sign in with Gmail, or use a mailbox that has a password.
 
 ## Using LucinaMail
 
-Open LucinaMail to see the accounts on this computer. From there you can:
+Open LucinaMail to see the accounts on this computer. From there you can look at your inbox, read a message, and write and send a message.
 
-- look at your inbox
-- read a message
-- write and send a message
+## For an agent
 
-```
-lucinamail
-lucinamail list
-lucinamail read <account> <message>
-lucinamail send <account> <to> <subject> <message>
-```
+Use the program directly, or, through Lucina, the tools `mail_list`, `mail_read` and `mail_send`. Sending is a real email. Send only when the owner asked.
+
+| Ask | Command | What comes back |
+|---|---|---|
+| Which accounts are here | `lucinamail` | One line per account: name, then the address |
+| Inbox | `lucinamail list [account] [count]` | One line per message, fields separated by a tab: uid, date, from, subject. An empty inbox is one line: `address: the inbox is empty` |
+| One message | `lucinamail read <account> <uid>` | The text of that message. The uid is the first field from the inbox |
+| Send | `lucinamail send <account> <to> <subject> <message>` | `sent to <address>` |
+
+`count` is how many of the newest messages to show. It defaults to 15.
+
+A problem is one line on the error output, starting with `lucinamail:`.
