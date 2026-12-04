@@ -1,0 +1,21 @@
+[package]
+name = "lucinamail"
+description = "LucinaMail on Juno: read and send mail over IMAP and SMTP"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+version.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "lucinamail"
+path = "src/main.rs"
+
+[dependencies]
+chrono = { workspace = true }
+mail-core = { workspace = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+webpki-roots = "0.26"
+
+[dev-dependencies]
+chrono = { workspace = true }
