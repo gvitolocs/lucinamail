@@ -1,12 +1,28 @@
-//! Name lookup over UDP. A static glibc binary cannot call getaddrinfo on Juno.
+//! Name lookup. Desktop installs ask the system resolver. Juno's static binary
+//! cannot call getaddrinfo, so that build asks a nameserver over UDP.
 
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
+use std::path::Path;
 use std::time::Duration;
 
 pub fn lookup(host: &str) -> Result<IpAddr, String> {
     if let Ok(ip) = host.parse() {
         return Ok(ip);
     }
+    #[cfg(feature = "system-dns")]
+    if let Some(ip) = system_lookup(host) {
+        return Ok(ip);
+    }
+    udp_lookup(host)
+}
+
+#[cfg(feature = "system-dns")]
+fn system_lookup(host: &str) -> Option<IpAddr> {
+    use std::net::ToSocketAddrs;
+    (host, 0).to_socket_addrs().ok()?.next().map(|addr| addr.ip())
+}
+
+fn udp_lookup(host: &str) -> Result<IpAddr, String> {
     let query = query(host);
     let mut last = String::from("no nameserver");
     for server in nameservers() {
@@ -31,7 +47,9 @@ fn nameservers() -> Vec<String> {
         }
     }
     if servers.is_empty() {
-        servers.push("192.168.178.1".into());
+        if Path::new("/data/lucina").is_dir() {
+            servers.push("192.168.178.1".into());
+        }
         servers.push("1.1.1.1".into());
     }
     servers

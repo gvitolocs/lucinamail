@@ -1,4 +1,5 @@
-//! LucinaMail on Juno. One program: the inbox, one message, and sending.
+//! LucinaMail. One program for the inbox, one message, and sending.
+//! It is part of the Lucina app, and it also installs on its own on Juno, macOS, Linux and Windows.
 
 mod account;
 mod dns;
@@ -67,7 +68,10 @@ fn help() -> &'static str {
      lucinamail read <account> <uid>\n\
      lucinamail send <account> <to> <subject> <body words...> [--attach=file]\n\
      \n\
-     An account is /data/lucina/mail/<name>.account. A password account has user and password. A Gmail sign-in has auth=xoauth2, refresh_token, client_id and client_secret."
+     An account is a <name>.account file. LUCINAMAIL_DIR overrides the folder.
+     On Juno the folder is /data/lucina/mail. On Linux it is ~/.config/lucinamail.
+     On macOS it is ~/Library/Application Support/LucinaMail. On Windows it is %APPDATA%\\LucinaMail.
+     A password account has user and password. A Gmail sign-in has auth=xoauth2, refresh_token, client_id and client_secret."
 }
 
 fn status() -> Result<(), String> {

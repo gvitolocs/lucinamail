@@ -1,0 +1,35 @@
+name: program
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.85.0
+      - name: Test
+        run: cargo test -p lucinamail
+      - name: Build the release binary
+        run: cargo build --release -p lucinamail
+      - name: Stage the binary
+        shell: bash
+        run: |
+          mkdir -p dist
+          if [ -f target/release/lucinamail.exe ]; then
+            cp target/release/lucinamail.exe dist/
+          else
+            cp target/release/lucinamail dist/
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lucinamail-${{ matrix.os }}
+          path: dist/
