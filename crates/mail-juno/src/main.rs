@@ -90,6 +90,10 @@ fn status() -> Result<(), String> {
     Ok(())
 }
 
+fn field(value: &str) -> String {
+    value.replace(['\t', '\r', '\n'], " ")
+}
+
 fn list(name: Option<&str>, count: usize) -> Result<(), String> {
     let account = pick(name)?;
     let rows = net::list_inbox(&account, count)?;
@@ -125,10 +129,10 @@ fn list(name: Option<&str>, count: usize) -> Result<(), String> {
         };
         println!(
             "{}\t{}\t{}\t{}",
-            summary.key.remote_id,
-            row.date,
-            who,
-            summary.subject
+            field(&summary.key.remote_id),
+            field(&row.date),
+            field(&who),
+            field(&summary.subject)
         );
     }
     Ok(())

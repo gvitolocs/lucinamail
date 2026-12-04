@@ -2,9 +2,7 @@
 
 LucinaMail is a mail application. It opens your inbox, reads a message, and sends mail.
 
-It is part of Lucina, and it is also an application you can install on its own. It runs on Juno, Mac, Linux and Windows.
-
-An agent can handle the same mail. Every action is one command, and the answer is plain text on one line or one line per message, so an agent can read it without a browser.
+It is part of Lucina, and it is also an application you can install on its own. It runs on Juno, Mac, Linux and Windows. The application includes the `lucinamail` command.
 
 ## Your mailbox
 
@@ -23,12 +21,14 @@ Open LucinaMail to see the accounts on this computer. From there you can look at
 
 ## For an agent
 
-Use the program directly, or, through Lucina, the tools `mail_list`, `mail_read` and `mail_send`. Sending is a real email. Send only when the owner asked.
+Agents that can run a program use the `lucinamail` command. Agents that only have Lucina's tools use `mail_list`, `mail_read` and `mail_send`. Those tools run the same command. Sending is a real email. Send only when the owner asked.
+
+Each message is one line. A tab separates the fields. A line break inside a subject is written as a space, so a count of senders can be read straight off the list.
 
 | Ask | Command | What comes back |
 |---|---|---|
 | Which accounts are here | `lucinamail` | One line per account: name, then the address |
-| Inbox | `lucinamail list [account] [count]` | One line per message, fields separated by a tab: uid, date, from, subject. An empty inbox is one line: `address: the inbox is empty` |
+| Inbox | `lucinamail list [account] [count]` | One line per message: uid, date, from, subject. An empty inbox is one line: `address: the inbox is empty` |
 | One message | `lucinamail read <account> <uid>` | The text of that message. The uid is the first field from the inbox |
 | Send | `lucinamail send <account> <to> <subject> <message>` | `sent to <address>` |
 
