@@ -1,6 +1,14 @@
 [workspace]
 resolver = "2"
-members = ["crates/mail-core", "crates/mail-juno"]
+members = [
+    "crates/mail-core",
+    "crates/mail-juno",
+    "crates/mail-gmail",
+    "crates/mail-sync",
+    "crates/mail-mcp",
+    "crates/mail-screen",
+    "crates/zm-004",
+]
 
 [workspace.package]
 edition = "2021"
