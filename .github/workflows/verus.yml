@@ -1,0 +1,34 @@
+name: verus
+
+on:
+  push:
+    branches: [main, "proof/**"]
+  pull_request:
+
+jobs:
+  properties:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Verus 0.2026.11.02.8bf68ee
+        run: |
+          set -euo pipefail
+          release=0.2026.11.02.8bf68ee
+          curl -fsSL --retry 5 -o verus.zip \
+            "https://github.com/verus-lang/verus/releases/download/release%2F${release}/verus-${release}-x86-linux.zip"
+          echo "f3a0119292df8855e4435da8130bee1873b0e6a60c306accf81a08ea687bba3c  verus.zip" | sha256sum -c
+          unzip -q verus.zip
+          ./verus-x86-linux/verus --version
+      - name: Verify properties
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(verification/*.rs)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "no verification/*.rs"
+            exit 1
+          fi
+          for f in "${files[@]}"; do
+            echo "== $f"
+            ./verus-x86-linux/verus "$f"
+          done
