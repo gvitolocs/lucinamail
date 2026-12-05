@@ -274,11 +274,11 @@ mod tests {
     #[test]
     fn outlook_can_omit_the_client_secret() {
         let account = parse_account(
-            "givi",
-            "user=givi@au.dk\nauth=xoauth2\nrefresh_token=rt\nclient_id=id\ntoken=https://login.microsoftonline.com/organizations/oauth2/v2.0/token\nimap=outlook.office365.com:993\nsmtp=smtp.office365.com:587\n",
+            "user",
+            "user=user@example.com\nauth=xoauth2\nrefresh_token=rt\nclient_id=id\ntoken=https://login.microsoftonline.com/organizations/oauth2/v2.0/token\nimap=outlook.office365.com:993\nsmtp=smtp.office365.com:587\n",
         )
         .unwrap();
-        assert_eq!(account.user, "givi@au.dk");
+        assert_eq!(account.user, "user@example.com");
         assert_eq!(account.client_secret, "");
         assert_eq!(account.token_host, "login.microsoftonline.com");
         assert_eq!(account.token_path, "/organizations/oauth2/v2.0/token");
@@ -291,12 +291,12 @@ mod tests {
     #[test]
     fn outlook_graph_keeps_its_scope() {
         let account = parse_account(
-            "au",
-            "user=au810677@uni.au.dk\nauth=xoauth2\nprotocol=graph\nrefresh_token=rt\nclient_id=id\nscope=offline_access https://graph.microsoft.com/Mail.ReadWrite\ntoken=https://login.microsoftonline.com/common/oauth2/v2.0/token\n",
+            "user",
+            "user=user@example.com\nauth=xoauth2\nprotocol=graph\nrefresh_token=rt\nclient_id=id\nscope=offline_access https://graph.microsoft.com/Mail.ReadWrite\ntoken=https://login.microsoftonline.com/common/oauth2/v2.0/token\n",
         )
         .unwrap();
         assert_eq!(account.protocol, "graph");
-        assert_eq!(account.user, "au810677@uni.au.dk");
+        assert_eq!(account.user, "user@example.com");
         assert!(account.scope.contains("Mail.ReadWrite"));
         assert_eq!(account.token_host, "login.microsoftonline.com");
     }

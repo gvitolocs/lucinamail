@@ -84,7 +84,7 @@ fn help() -> &'static str {
      On Juno the folder is /data/lucina/mail. On Linux it is ~/.config/lucinamail.
      On macOS it is ~/Library/Application Support/LucinaMail. On Windows it is %APPDATA%\\LucinaMail.
      A password account has user and password. A Gmail sign-in has auth=xoauth2, refresh_token, client_id and client_secret.
-     Outlook is `lucinamail login outlook <email>`. That writes protocol=graph and the Office client id from Outlook for Mac. client_secret may be empty.
+     Outlook is `lucinamail login outlook <email>`. That writes protocol=graph. The client id is read from LUCINAMAIL_OUTLOOK_CLIENT_ID. client_secret may be empty.
      A folder is inbox, sent, drafts, junk, or trash."
 }
 

@@ -13,7 +13,7 @@ Your account stays on your computer.
 - On Linux, it is in your config folder.
 - On Windows, it is in AppData.
 
-You can sign in with Gmail, with Outlook, or use a mailbox that has a password. Outlook is `lucinamail login outlook <email>`. That uses the Office client id from Outlook for Mac and Microsoft Graph.
+You can sign in with Gmail, with Outlook, or use a mailbox that has a password. Outlook is `lucinamail login outlook <email>`. The client id is read from `LUCINAMAIL_OUTLOOK_CLIENT_ID`. Mail goes through Microsoft Graph.
 
 ## Using LucinaMail
 

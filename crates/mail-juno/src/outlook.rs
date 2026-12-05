@@ -1,9 +1,8 @@
-//! Outlook for Mac signs Microsoft 365 mail in with the Office client id
-//! `d3590ed6-52b3-4102-aeff-aad2292ab01c` (Outlook 16.115, x86_64 slice).
-//! That client accepts a device code for Microsoft Graph mail. Graph is how
-//! LucinaMail lists folders, reads a message, and sends. The same binary also
-//! names `https://outlook.office365.com/EWS/Exchange.asmx`; Graph covers the
-//! mailbox commands this program already has.
+//! Outlook signs Microsoft 365 mail in with a device code for Microsoft Graph.
+//! The client id is read from `LUCINAMAIL_OUTLOOK_CLIENT_ID`. Graph is how
+//! LucinaMail lists folders, reads a message, and sends. The same family of
+//! clients also names `https://outlook.office365.com/EWS/Exchange.asmx`; Graph
+//! covers the mailbox commands this program already has.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,16 +12,23 @@ use std::time::Duration;
 use crate::account::Account;
 use crate::net::{https, https_post, json_string, urlencode};
 
-/// Office client id from the Outlook for Mac slice.
-pub const OFFICE_CLIENT_ID: &str = "d3590ed6-52b3-4102-aeff-aad2292ab01c";
 pub const TOKEN_URL: &str = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
 pub const EWS_URL: &str = "https://outlook.office365.com/EWS/Exchange.asmx";
 const DEVICE_PATH: &str = "/common/oauth2/v2.0/devicecode";
 const TOKEN_PATH: &str = "/common/oauth2/v2.0/token";
 const TOKEN_HOST: &str = "login.microsoftonline.com";
 const GRAPH_HOST: &str = "graph.microsoft.com";
-/// Read and send, plus a refresh token. The Office client accepts this set.
+/// Read and send, plus a refresh token.
 pub const GRAPH_SCOPE: &str = "offline_access https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/Mail.Send";
+
+/// Client id for the Outlook device-code sign-in. Empty and unset are both an error.
+pub fn outlook_client_id() -> Result<String, String> {
+    let id = std::env::var("LUCINAMAIL_OUTLOOK_CLIENT_ID").unwrap_or_default();
+    if id.is_empty() {
+        return Err("LUCINAMAIL_OUTLOOK_CLIENT_ID is empty".into());
+    }
+    Ok(id)
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DevicePrompt {
@@ -62,19 +68,19 @@ pub struct GraphFolder {
     pub unread: String,
 }
 
-pub fn device_body() -> String {
+pub fn device_body(client_id: &str) -> String {
     format!(
         "client_id={}&scope={}",
-        urlencode(OFFICE_CLIENT_ID),
+        urlencode(client_id),
         urlencode(GRAPH_SCOPE)
     )
 }
 
-pub fn poll_body(device_code: &str) -> String {
+pub fn poll_body(client_id: &str, device_code: &str) -> String {
     format!(
         "grant_type={}&client_id={}&device_code={}",
         urlencode("urn:ietf:params:oauth:grant-type:device_code"),
-        urlencode(OFFICE_CLIENT_ID),
+        urlencode(client_id),
         urlencode(device_code)
     )
 }
@@ -181,9 +187,9 @@ pub fn plain_text(content_type: &str, content: &str) -> String {
     }
 }
 
-pub fn account_file(email: &str, refresh_token: &str) -> String {
+pub fn account_file(email: &str, client_id: &str, refresh_token: &str) -> String {
     format!(
-        "user={email}\nauth=xoauth2\nprotocol=graph\nrefresh_token={refresh_token}\nclient_id={OFFICE_CLIENT_ID}\nscope={GRAPH_SCOPE}\ntoken={TOKEN_URL}\n"
+        "user={email}\nauth=xoauth2\nprotocol=graph\nrefresh_token={refresh_token}\nclient_id={client_id}\nscope={GRAPH_SCOPE}\ntoken={TOKEN_URL}\n"
     )
 }
 
@@ -213,12 +219,13 @@ pub fn account_name(email: &str) -> Result<String, String> {
 /// Ask Microsoft for a device code, wait until it is approved, and write the
 /// account file. The refresh token is written to disk and is not returned.
 pub fn login(email: &str, dir: &Path) -> Result<PathBuf, String> {
+    let client_id = outlook_client_id()?;
     let name = account_name(email)?;
     let started = https_post(
         TOKEN_HOST,
         DEVICE_PATH,
         "application/x-www-form-urlencoded",
-        &device_body(),
+        &device_body(&client_id),
     )?;
     let prompt = parse_device(&started)?;
     println!(
@@ -234,7 +241,7 @@ pub fn login(email: &str, dir: &Path) -> Result<PathBuf, String> {
             TOKEN_HOST,
             TOKEN_PATH,
             "application/x-www-form-urlencoded",
-            &poll_body(&prompt.device_code),
+            &poll_body(&client_id, &prompt.device_code),
         )?;
         match parse_token(&body) {
             Ok(got) => {
@@ -262,7 +269,11 @@ pub fn login(email: &str, dir: &Path) -> Result<PathBuf, String> {
             ));
         }
     }
-    fs::write(&path, account_file(email, &tokens.refresh_token)).map_err(|e| e.to_string())?;
+    fs::write(
+        &path,
+        account_file(email, &client_id, &tokens.refresh_token),
+    )
+    .map_err(|e| e.to_string())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -487,8 +498,8 @@ mod tests {
 
     #[test]
     fn the_device_request_uses_the_office_client() {
-        let body = device_body();
-        assert!(body.contains(OFFICE_CLIENT_ID));
+        let body = device_body("test-client");
+        assert!(body.contains("test-client"));
         assert!(body.contains("Mail.ReadWrite"));
         assert!(body.contains("Mail.Send"));
         assert!(body.contains("offline_access"));
@@ -555,10 +566,10 @@ mod tests {
         assert_eq!(folders[0].name, "Inbox");
         assert_eq!(folders[0].unread, "3");
         assert_eq!(well_known_folder("trash"), "deleteditems");
-        let file = account_file("au810677@uni.au.dk", "rt");
+        let file = account_file("user@example.com", "test-client", "rt");
         assert!(file.contains("protocol=graph"));
-        assert!(file.contains(OFFICE_CLIENT_ID));
+        assert!(file.contains("client_id=test-client"));
         assert!(file.contains("refresh_token=rt"));
-        assert_eq!(account_name("au810677@uni.au.dk").unwrap(), "au810677");
+        assert_eq!(account_name("user@example.com").unwrap(), "user");
     }
 }
