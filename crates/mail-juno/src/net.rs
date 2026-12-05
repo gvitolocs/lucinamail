@@ -125,7 +125,13 @@ fn access_token(account: &Account) -> Result<String, String> {
         urlencode(&account.refresh_token),
     );
     if !account.client_secret.is_empty() {
-        body.push_str(&format!("&client_secret={}", urlencode(&account.client_secret)));
+        body.push_str(&format!(
+            "&client_secret={}",
+            urlencode(&account.client_secret)
+        ));
+    }
+    if !account.scope.is_empty() {
+        body.push_str(&format!("&scope={}", urlencode(&account.scope)));
     }
     let reply = https_post(
         &account.token_host,
@@ -141,16 +147,60 @@ fn access_token(account: &Account) -> Result<String, String> {
     })
 }
 
-fn json_string(body: &str, key: &str) -> Option<String> {
+pub(crate) fn json_string(body: &str, key: &str) -> Option<String> {
     let needle = format!("\"{key}\"");
-    let at = body.find(&needle)?;
-    let rest = body[at + needle.len()..].trim_start_matches(|c: char| c == ':' || c.is_whitespace());
-    let rest = rest.strip_prefix('"')?;
-    let end = rest.find('"')?;
-    Some(rest[..end].to_string())
+    let mut rest = body;
+    while let Some(at) = rest.find(&needle) {
+        let after = &rest[at + needle.len()..];
+        // `"content"` is not the key `"contentType"`.
+        let next = after.chars().next().unwrap_or('x');
+        if next != ':' && !next.is_whitespace() {
+            if after.is_empty() {
+                break;
+            }
+            rest = &after[1..];
+            continue;
+        }
+        let value = after.trim_start_matches(|c: char| c == ':' || c.is_whitespace());
+        let value = value.strip_prefix('"')?;
+        return Some(decode_json_string(value));
+    }
+    None
 }
 
-fn urlencode(text: &str) -> String {
+/// The characters of a JSON string, up to its closing quote. `\"` stays inside the string.
+fn decode_json_string(value: &str) -> String {
+    let mut out = String::new();
+    let mut chars = value.chars();
+    while let Some(c) = chars.next() {
+        if c == '"' {
+            break;
+        }
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('"') => out.push('"'),
+            Some('\\') => out.push('\\'),
+            Some('/') => out.push('/'),
+            Some('n') => out.push('\n'),
+            Some('r') => out.push('\r'),
+            Some('t') => out.push('\t'),
+            Some('u') => {
+                let hex: String = chars.by_ref().take(4).collect();
+                if let Some(ch) = u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
+                    out.push(ch);
+                }
+            }
+            Some(other) => out.push(other),
+            None => break,
+        }
+    }
+    out
+}
+
+pub(crate) fn urlencode(text: &str) -> String {
     let mut out = String::new();
     for b in text.bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
@@ -162,14 +212,37 @@ fn urlencode(text: &str) -> String {
     out
 }
 
-fn https_post(host: &str, path: &str, content_type: &str, body: &str) -> Result<String, String> {
+pub fn https_post(
+    host: &str,
+    path: &str,
+    content_type: &str,
+    body: &str,
+) -> Result<String, String> {
+    https("POST", host, path, Some((content_type, body)), None)
+}
+
+pub fn https(
+    method: &str,
+    host: &str,
+    path: &str,
+    body: Option<(&str, &str)>,
+    bearer: Option<&str>,
+) -> Result<String, String> {
     let mut reader = connect(host, 443)?;
-    write!(
-        reader.get_mut(),
-        "POST {path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    )
-    .map_err(|e| e.to_string())?;
+    let (content_type, payload) = body.unwrap_or(("application/octet-stream", ""));
+    let mut headers = format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n");
+    if bearer.is_some() || body.is_some() {
+        if body.is_some() {
+            headers.push_str(&format!(
+                "Content-Type: {content_type}\r\nContent-Length: {}\r\n",
+                payload.len()
+            ));
+        }
+        if let Some(token) = bearer {
+            headers.push_str(&format!("Authorization: Bearer {token}\r\n"));
+        }
+    }
+    write!(reader.get_mut(), "{headers}\r\n{payload}").map_err(|e| e.to_string())?;
     reader.get_mut().flush().map_err(|e| e.to_string())?;
     let mut raw = Vec::new();
     let mut buf = [0u8; 4096];
@@ -187,8 +260,55 @@ fn https_post(host: &str, path: &str, content_type: &str, body: &str) -> Result<
         }
     }
     let text = String::from_utf8_lossy(&raw);
-    let body = text.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or(&text);
-    Ok(body.to_string())
+    let (headers, raw_body) = text.split_once("\r\n\r\n").unwrap_or(("", &text));
+    let body = if headers
+        .to_ascii_lowercase()
+        .contains("transfer-encoding: chunked")
+    {
+        decode_chunks(raw_body)
+    } else {
+        raw_body.to_string()
+    };
+    let status: u16 = headers
+        .lines()
+        .next()
+        .and_then(|line| line.split_whitespace().nth(1))
+        .and_then(|code| code.parse().ok())
+        .unwrap_or(200);
+    if !(200..300).contains(&status) && body.trim().is_empty() {
+        return Err(format!("the mail server returned {status}"));
+    }
+    Ok(body)
+}
+
+fn decode_chunks(body: &str) -> String {
+    let mut rest = body;
+    let mut out = String::new();
+    loop {
+        let Some((size, after)) = rest.split_once("\r\n") else {
+            break;
+        };
+        let size = size.split(';').next().unwrap_or(size).trim();
+        let Ok(n) = usize::from_str_radix(size, 16) else {
+            break;
+        };
+        if n == 0 {
+            break;
+        }
+        if after.len() < n {
+            break;
+        }
+        out.push_str(&after[..n]);
+        rest = &after[n..];
+        if let Some(stripped) = rest.strip_prefix("\r\n") {
+            rest = stripped;
+        }
+    }
+    if out.is_empty() {
+        body.to_string()
+    } else {
+        out
+    }
 }
 
 pub fn probe() -> Result<String, String> {
@@ -271,7 +391,10 @@ fn extract_rfc822(raw: &str) -> String {
         // header block.
         let rest = &raw[at + 2..];
         if rest.contains("From:") || rest.contains("Subject:") {
-            return rest.trim_end_matches(")\r\n").trim_end_matches(')').to_string();
+            return rest
+                .trim_end_matches(")\r\n")
+                .trim_end_matches(')')
+                .to_string();
         }
     }
     raw.to_string()
@@ -287,7 +410,11 @@ pub fn send(account: &Account, message: &Outgoing<'_>) -> Result<(), String> {
         smtp_cmd(&mut reader, &format!("AUTH XOAUTH2 {sasl}"), 235)?;
     } else {
         smtp_cmd(&mut reader, "AUTH LOGIN", 334)?;
-        smtp_cmd(&mut reader, &proto::b64_encode(account.user.as_bytes()), 334)?;
+        smtp_cmd(
+            &mut reader,
+            &proto::b64_encode(account.user.as_bytes()),
+            334,
+        )?;
         smtp_cmd(
             &mut reader,
             &proto::b64_encode(account.password.as_bytes()),
