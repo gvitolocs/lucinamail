@@ -3,6 +3,7 @@
 
 mod account;
 mod dns;
+mod entity;
 mod net;
 mod outlook;
 mod proto;
@@ -11,6 +12,7 @@ use std::fs;
 use std::process::ExitCode;
 
 use account::{load_all, load_named, mail_dir};
+use entity::{command_words, Action, Scope};
 use chrono::{DateTime, Utc};
 use mail_core::{
     AccountId, FolderKind, Message, MessageBody, MessageKey, MessageSummary, ThreadKey,
@@ -28,12 +30,18 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), String> {
-    let mut args = std::env::args().skip(1);
+    let (scope, words) = command_words()?;
+    let mut args = words.into_iter();
     match args.next().as_deref() {
-        None | Some("status") => status(),
+        None | Some("status") => status(&scope),
         Some("probe") => {
             println!("{}", net::probe()?);
             Ok(())
+        }
+        Some("entities") => entities(&scope),
+        Some("entity") => {
+            let name = args.next().ok_or("entity needs a name")?;
+            show_entity(&scope, &name)
         }
         Some("list") => {
             let account = args.next();
@@ -48,19 +56,19 @@ fn run() -> Result<(), String> {
                 ),
                 Some(_) => (15, second),
             };
-            list(account.as_deref(), count, folder.as_deref())
+            list(&scope, account.as_deref(), count, folder.as_deref())
         }
         Some("read") => {
             let account = args.next().ok_or("read needs an account and a message")?;
             let id = args.next().ok_or("read needs a message id")?;
-            read(&account, &id)
+            read(&scope, &account, &id)
         }
         Some("folders") => {
             let account = args.next();
-            folders(account.as_deref())
+            folders(&scope, account.as_deref())
         }
-        Some("login") => login(&mut args),
-        Some("send") => send(&mut args),
+        Some("login") => login(&scope, &mut args),
+        Some("send") => send(&scope, &mut args),
         Some("help") | Some("-h") | Some("--help") => {
             println!("{}", help());
             Ok(())
@@ -74,13 +82,20 @@ fn help() -> &'static str {
      \n\
      lucinamail                 accounts on this machine\n\
      lucinamail probe           speak TLS to Gmail and print the greeting\n\
+     lucinamail --entity <name> list [account]\n\
+     lucinamail entities\n\
+     lucinamail entity <name>\n\
      lucinamail login outlook <email>\n\
      lucinamail folders [account]\n\
      lucinamail list [account] [count] [folder]\n\
      lucinamail read <account> <id>\n\
      lucinamail send <account> <to> <subject> <body words...> [--attach=file]\n\
      \n\
-     An account is a <name>.account file. LUCINAMAIL_DIR overrides the folder.
+     An account is a <name>.account file. An entity is a <name>.entity file.
+     Each grant line names one address and the actions for it: list, read, send, folders.
+     With no entity, this program can use every account. LUCINAMAIL_ENTITY or --entity
+     limits the run to that entity's addresses and actions.
+     LUCINAMAIL_DIR overrides the folder.
      On Juno the folder is /data/lucina/mail. On Linux it is ~/.config/lucinamail.
      On macOS it is ~/Library/Application Support/LucinaMail. On Windows it is %APPDATA%\\LucinaMail.
      A password account has user and password. A Gmail sign-in has auth=xoauth2, refresh_token, client_id and client_secret.
@@ -88,10 +103,50 @@ fn help() -> &'static str {
      A folder is inbox, sent, drafts, junk, or trash."
 }
 
-fn status() -> Result<(), String> {
+fn entities(scope: &Scope) -> Result<(), String> {
+    if let Some(entity) = &scope.entity {
+        println!("{}  {}", entity.name, entity.grants.len());
+        return Ok(());
+    }
+    let found = entity::load_all(&mail_dir())?;
+    if found.is_empty() {
+        println!("No entity in {}.", mail_dir().display());
+        return Ok(());
+    }
+    for entity in found {
+        println!("{}  {}", entity.name, entity.grants.len());
+    }
+    Ok(())
+}
+
+fn show_entity(scope: &Scope, name: &str) -> Result<(), String> {
+    if let Some(entity) = &scope.entity {
+        if !entity.name.eq_ignore_ascii_case(name) {
+            return Err(format!("{} may not see {name}", entity.name));
+        }
+    }
+    let entity = entity::load_named(&mail_dir(), name)?;
+    for grant in &entity.grants {
+        let actions = grant
+            .actions
+            .iter()
+            .map(|action| match action {
+                Action::List => "list",
+                Action::Read => "read",
+                Action::Send => "send",
+                Action::Folders => "folders",
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        println!("{}\t{actions}", grant.address);
+    }
+    Ok(())
+}
+
+fn status(scope: &Scope) -> Result<(), String> {
     let dir = mail_dir();
     println!("LucinaMail 0.1.0");
-    let accounts = load_all(&dir)?;
+    let accounts = scope.visible(load_all(&dir)?);
     if accounts.is_empty() {
         println!("No account in {}.", dir.display());
         println!("A file named <name>.account holds the mailbox. Gmail uses auth=xoauth2.");
@@ -108,7 +163,10 @@ fn field(value: &str) -> String {
     value.replace(['\t', '\r', '\n'], " ")
 }
 
-fn login(args: &mut impl Iterator<Item = String>) -> Result<(), String> {
+fn login(scope: &Scope, args: &mut impl Iterator<Item = String>) -> Result<(), String> {
+    if scope.entity.is_some() {
+        return Err("an entity cannot sign a mailbox in".into());
+    }
     let kind = args
         .next()
         .ok_or("login needs outlook and an email address")?;
@@ -122,8 +180,8 @@ fn login(args: &mut impl Iterator<Item = String>) -> Result<(), String> {
     Ok(())
 }
 
-fn folders(name: Option<&str>) -> Result<(), String> {
-    let account = pick(name)?;
+fn folders(scope: &Scope, name: Option<&str>) -> Result<(), String> {
+    let account = pick(scope, name, Action::Folders)?;
     if account.protocol != "graph" {
         return Err(format!("{} is not an Outlook mailbox", account.user));
     }
@@ -138,8 +196,13 @@ fn folders(name: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
-fn list(name: Option<&str>, count: usize, folder: Option<&str>) -> Result<(), String> {
-    let account = pick(name)?;
+fn list(
+    scope: &Scope,
+    name: Option<&str>,
+    count: usize,
+    folder: Option<&str>,
+) -> Result<(), String> {
+    let account = pick(scope, name, Action::List)?;
     if account.protocol == "graph" {
         let folder = folder.unwrap_or("inbox");
         let rows = outlook::list_folder(&account, folder, count)?;
@@ -212,8 +275,8 @@ fn list(name: Option<&str>, count: usize, folder: Option<&str>) -> Result<(), St
     Ok(())
 }
 
-fn read(name: &str, id: &str) -> Result<(), String> {
-    let account = load_named(&mail_dir(), name)?;
+fn read(scope: &Scope, name: &str, id: &str) -> Result<(), String> {
+    let account = open(scope, name, Action::Read)?;
     if account.protocol == "graph" {
         println!("{}", outlook::read_message(&account, id)?);
         return Ok(());
@@ -254,7 +317,7 @@ fn read(name: &str, id: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn send(args: &mut impl Iterator<Item = String>) -> Result<(), String> {
+fn send(scope: &Scope, args: &mut impl Iterator<Item = String>) -> Result<(), String> {
     let account_name = args.next().ok_or("send needs an account")?;
     let to = args.next().ok_or("send needs a recipient")?;
     let subject = args.next().ok_or("send needs a subject")?;
@@ -276,7 +339,7 @@ fn send(args: &mut impl Iterator<Item = String>) -> Result<(), String> {
     if body.is_empty() {
         return Err("send needs the message text".into());
     }
-    let account = load_named(&mail_dir(), &account_name)?;
+    let account = open(scope, &account_name, Action::Send)?;
     let body = body.join(" ");
     if account.protocol == "graph" {
         if !attachments.is_empty() {
@@ -300,13 +363,21 @@ fn send(args: &mut impl Iterator<Item = String>) -> Result<(), String> {
     Ok(())
 }
 
-fn pick(name: Option<&str>) -> Result<account::Account, String> {
+fn open(scope: &Scope, name: &str, action: Action) -> Result<account::Account, String> {
+    let account = load_named(&mail_dir(), name)?;
+    scope.require(&account, action)?;
+    Ok(account)
+}
+
+fn pick(scope: &Scope, name: Option<&str>, action: Action) -> Result<account::Account, String> {
     match name {
-        Some(name) => load_named(&mail_dir(), name),
+        Some(name) => open(scope, name, action),
         None => {
-            let mut accounts = load_all(&mail_dir())?;
+            let mut accounts = scope.visible(load_all(&mail_dir())?);
             if accounts.len() == 1 {
-                Ok(accounts.remove(0))
+                let account = accounts.remove(0);
+                scope.require(&account, action)?;
+                Ok(account)
             } else if accounts.is_empty() {
                 Err(format!("no account in {}", mail_dir().display()))
             } else {
