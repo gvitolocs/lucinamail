@@ -322,15 +322,26 @@ pub fn list_folder(
 pub fn read_message(account: &Account, id: &str) -> Result<String, String> {
     let token = access(account)?;
     let path = format!(
-        "/v1.0/me/messages/{}?$select=id,subject,from,receivedDateTime,body",
+        "/v1.0/me/messages/{}?$select=id,subject,from,receivedDateTime,bodyPreview,body",
         urlencode(id)
     );
     let body = https("GET", GRAPH_HOST, &path, None, Some(&token))?;
     let message = parse_message(&body)?;
-    if message.body.is_empty() {
+    if message.subject.is_empty() && message.body.trim().is_empty() && message.from_email.is_empty()
+    {
         return Err(format!("no message {id}"));
     }
-    Ok(message.body)
+    let who = if message.from_name.is_empty() {
+        message.from_email.clone()
+    } else if message.from_email.is_empty() {
+        message.from_name.clone()
+    } else {
+        format!("{} <{}>", message.from_name, message.from_email)
+    };
+    Ok(format!(
+        "From: {who}\nDate: {}\nSubject: {}\n\n{}",
+        message.date, message.subject, message.body
+    ))
 }
 
 pub fn list_folders(account: &Account) -> Result<Vec<GraphFolder>, String> {
@@ -396,16 +407,25 @@ fn one_message(object: &str) -> Option<GraphMessage> {
         .map(|at| &object[at..])
         .unwrap_or(object);
     let content_type = json_string(object, "contentType").unwrap_or_default();
-    let content = json_string(object, "content")
-        .or_else(|| json_string(object, "bodyPreview"))
-        .unwrap_or_default();
+    let content = json_string(object, "content").unwrap_or_default();
+    let preview = json_string(object, "bodyPreview").unwrap_or_default();
+    let from_html = plain_text(&content_type, &content);
+    // A quoted attribute used to end the string early, so a long HTML body could come back empty.
+    // The preview is the text when that happens, and also when the HTML has not arrived.
+    let body = if !from_html.trim().is_empty()
+        && from_html.split_whitespace().count() >= preview.split_whitespace().count()
+    {
+        from_html
+    } else {
+        preview
+    };
     Some(GraphMessage {
         id,
         from_name: json_string(mail, "name").unwrap_or_default(),
         from_email: json_string(mail, "address").unwrap_or_default(),
         subject: json_string(object, "subject").unwrap_or_default(),
         date: json_string(object, "receivedDateTime").unwrap_or_default(),
-        body: plain_text(&content_type, &content),
+        body,
     })
 }
 
@@ -562,6 +582,9 @@ mod tests {
     fn html_mail_becomes_text() {
         let raw = r#"{"id":"1","subject":"Hi","body":{"contentType":"html","content":"<p>Hello <b>there</b></p>"},"from":{"emailAddress":{"name":"Ada","address":"ada@example.com"}}}"#;
         let message = parse_message(raw).unwrap();
+        assert_eq!(message.body, "Hello there");
+        let quoted = r#"{"id":"1","subject":"Hi","bodyPreview":"Hello there","body":{"contentType":"html","content":"<p>Hello <a href=\"https://example.com\">there</a></p>"}}"#;
+        let message = parse_message(quoted).unwrap();
         assert_eq!(message.body, "Hello there");
     }
 

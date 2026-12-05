@@ -149,12 +149,55 @@ fn access_token(account: &Account) -> Result<String, String> {
 
 pub(crate) fn json_string(body: &str, key: &str) -> Option<String> {
     let needle = format!("\"{key}\"");
-    let at = body.find(&needle)?;
-    let rest =
-        body[at + needle.len()..].trim_start_matches(|c: char| c == ':' || c.is_whitespace());
-    let rest = rest.strip_prefix('"')?;
-    let end = rest.find('"')?;
-    Some(rest[..end].to_string())
+    let mut rest = body;
+    while let Some(at) = rest.find(&needle) {
+        let after = &rest[at + needle.len()..];
+        // `"content"` is not the key `"contentType"`.
+        let next = after.chars().next().unwrap_or('x');
+        if next != ':' && !next.is_whitespace() {
+            if after.is_empty() {
+                break;
+            }
+            rest = &after[1..];
+            continue;
+        }
+        let value = after.trim_start_matches(|c: char| c == ':' || c.is_whitespace());
+        let value = value.strip_prefix('"')?;
+        return Some(decode_json_string(value));
+    }
+    None
+}
+
+/// The characters of a JSON string, up to its closing quote. `\"` stays inside the string.
+fn decode_json_string(value: &str) -> String {
+    let mut out = String::new();
+    let mut chars = value.chars();
+    while let Some(c) = chars.next() {
+        if c == '"' {
+            break;
+        }
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('"') => out.push('"'),
+            Some('\\') => out.push('\\'),
+            Some('/') => out.push('/'),
+            Some('n') => out.push('\n'),
+            Some('r') => out.push('\r'),
+            Some('t') => out.push('\t'),
+            Some('u') => {
+                let hex: String = chars.by_ref().take(4).collect();
+                if let Some(ch) = u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
+                    out.push(ch);
+                }
+            }
+            Some(other) => out.push(other),
+            None => break,
+        }
+    }
+    out
 }
 
 pub(crate) fn urlencode(text: &str) -> String {
