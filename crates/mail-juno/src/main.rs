@@ -6,6 +6,7 @@ mod attach;
 mod desk;
 mod dns;
 mod entity;
+mod gmail;
 mod net;
 mod outlook;
 mod proto;
@@ -110,6 +111,7 @@ fn help() -> &'static str {
      lucinamail entities\n\
      lucinamail entity <name>\n\
      lucinamail login outlook <email>\n\
+     lucinamail login gmail <email>\n\
      lucinamail folders [account]\n\
      lucinamail list [account] [count] [folder]\n\
      lucinamail read <account> <id>\n\
@@ -127,6 +129,7 @@ fn help() -> &'static str {
      On macOS it is ~/Library/Application Support/LucinaMail. On Windows it is %APPDATA%\\LucinaMail.
      A password account has user and password. A Gmail sign-in has auth=xoauth2, refresh_token, client_id and client_secret.
      Outlook is `lucinamail login outlook <email>`. That writes protocol=graph. The client id is read from LUCINAMAIL_OUTLOOK_CLIENT_ID. client_secret may be empty.
+     Gmail is `lucinamail login gmail <email>`. The client id is read from LUCINAMAIL_GMAIL_CLIENT_ID, and the client secret from LUCINAMAIL_GMAIL_CLIENT_SECRET when the client has one.
      A folder is inbox, sent, drafts, junk, or trash.
      `attachments` names the files on one message. `attachment` reads one pdf or text file.
      Files on a message in Junk or Deleted stay closed, and so does anything that is not a pdf or a text file."
@@ -198,12 +201,15 @@ fn login(scope: &Scope, args: &mut impl Iterator<Item = String>) -> Result<(), S
     }
     let kind = args
         .next()
-        .ok_or("login needs outlook and an email address")?;
-    if kind != "outlook" {
-        return Err(format!("login {kind} is not supported\n{}", help()));
-    }
-    let email = args.next().ok_or("login outlook needs an email address")?;
-    let path = outlook::login(&email, &mail_dir())?;
+        .ok_or("login needs outlook or gmail, and an email address")?;
+    let email = args
+        .next()
+        .ok_or(format!("login {kind} needs an email address"))?;
+    let path = match kind.as_str() {
+        "outlook" => outlook::login(&email, &mail_dir())?,
+        "gmail" => gmail::login(&email, &mail_dir())?,
+        _ => return Err(format!("login {kind} is not supported\n{}", help())),
+    };
     println!("signed in {email}");
     println!("{}", path.display());
     Ok(())
