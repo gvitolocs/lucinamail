@@ -81,17 +81,32 @@ fn route(
             connect(dir, form)?;
             Ok((200, "application/json", "{\"ok\":true}".into()))
         }
+        ("POST", "/api/grant") => {
+            let name = field(form, "entity")?;
+            let address = address_of(form)?;
+            entity::set_grant(dir, &name, &address, &actions_of(form)?)?;
+            Ok((200, "application/json", "{\"ok\":true}".into()))
+        }
+        ("POST", "/api/remove") => {
+            let name = field(form, "entity")?;
+            let address = address_of(form)?;
+            entity::remove_grant(dir, &name, &address)?;
+            Ok((200, "application/json", "{\"ok\":true}".into()))
+        }
         ("GET", "/api/signin") => Ok((200, "application/json", signin_json())),
         _ => Err("not found".into()),
     }
 }
 
-fn connect(dir: &Path, form: &[(String, String)]) -> Result<(), String> {
-    let name = field(form, "entity")?;
+fn address_of(form: &[(String, String)]) -> Result<String, String> {
     let address = field(form, "address")?;
     if !address.contains('@') || address.contains(char::is_whitespace) {
         return Err("that is not an address".into());
     }
+    Ok(address)
+}
+
+fn actions_of(form: &[(String, String)]) -> Result<Vec<Action>, String> {
     let mut actions = Vec::new();
     for word in field(form, "actions")?.split(|c: char| c == ',' || c.is_whitespace()) {
         if word.is_empty() {
@@ -104,12 +119,21 @@ fn connect(dir: &Path, form: &[(String, String)]) -> Result<(), String> {
             "folders" => Action::Folders,
             other => return Err(format!("unknown action {other}")),
         };
-        actions.push(action);
+        if !actions.contains(&action) {
+            actions.push(action);
+        }
     }
     if actions.is_empty() {
-        return Err("choose at least one action".into());
+        return Err("choose at least one tool".into());
     }
-    entity::add_grant(dir, &name, &address, &actions)?;
+    Ok(actions)
+}
+
+fn connect(dir: &Path, form: &[(String, String)]) -> Result<(), String> {
+    let name = field(form, "entity")?;
+    let address = address_of(form)?;
+    let actions = actions_of(form)?;
+    entity::set_grant(dir, &name, &address, &actions)?;
     let kind = field(form, "kind").unwrap_or_default();
     match kind.as_str() {
         "outlook" => start_outlook(&address),
@@ -337,6 +361,8 @@ fn page() -> &'static str {
   .checks { display:flex; gap:12px; flex-wrap:wrap; margin-top:8px; }
   .checks label { text-transform:none; letter-spacing:0; color:var(--ink); font-size:16px; }
   button { margin-top:16px; background:var(--ink); color:var(--paper); border:0; border-radius:999px; padding:10px 18px; font:inherit; cursor:pointer; }
+  button.quiet { background:transparent; color:var(--copper); border:1px solid var(--line); }
+  .tool { color:var(--quiet); font-size:14px; }
   .empty { padding:28px 8px; color:var(--quiet); }
   .entity { margin-bottom:16px; }
   .entity h3 { margin:0 0 8px; font-size:26px; }
@@ -351,6 +377,7 @@ fn page() -> &'static str {
   <div>
     <div class="mark">LucinaMail</div>
     <h1>Who may use which address.</h1>
+    <p class="empty">An address you add can use the tools you tick. An address you remove loses them. The mailbox stays on this machine.</p>
   </div>
 </header>
 <main>
@@ -367,12 +394,12 @@ fn page() -> &'static str {
       <select name="entity" id="entity" required></select>
       <label>Address</label>
       <input name="address" type="email" required placeholder="name@example.com">
-      <label>May</label>
+      <label>Lucina may</label>
       <div class="checks">
-        <label><input type="checkbox" name="act" value="list" checked> list</label>
-        <label><input type="checkbox" name="act" value="read" checked> read</label>
-        <label><input type="checkbox" name="act" value="send"> send</label>
-        <label><input type="checkbox" name="act" value="folders"> folders</label>
+        <label><input type="checkbox" name="act" value="list" checked> see the inbox <span class="tool">mail_list</span></label>
+        <label><input type="checkbox" name="act" value="read" checked> open a message, and a pdf or text file on it <span class="tool">mail_read mail_attachment</span></label>
+        <label><input type="checkbox" name="act" value="send"> send from this address <span class="tool">mail_send</span></label>
+        <label><input type="checkbox" name="act" value="folders"> see the folders <span class="tool">mail_folders</span></label>
       </div>
       <label>Sign in</label>
       <select name="kind">
@@ -389,6 +416,9 @@ fn page() -> &'static str {
   <section id="board"></section>
 </main>
 <script>
+function esc(text) {
+  return String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+}
 async function home() {
   const data = await (await fetch("/api/home")).json();
   const board = document.getElementById("board");
@@ -398,12 +428,36 @@ async function home() {
     board.innerHTML = '<p class="empty">No entity yet. Create one, then connect an address and choose what it may do. Nothing is included for you.</p>';
     return;
   }
+  const tools = [
+    ["list", "see the inbox", "mail_list"],
+    ["read", "open a message, and a pdf or text file on it", "mail_read mail_attachment"],
+    ["send", "send from this address", "mail_send"],
+    ["folders", "see the folders", "mail_folders"]
+  ];
   board.innerHTML = data.entities.map(entity => {
     const grants = entity.grants.length
-      ? entity.grants.map(g => `<div class="grant"><span>${g.address}</span><span>${g.actions.join(" ")} · ${g.connected ? "connected" : "not connected"}</span></div>`).join("")
+      ? entity.grants.map(g => {
+          const boxes = tools.map(([value, label, names]) =>
+            `<label><input type="checkbox" name="act" value="${value}" ${g.actions.includes(value) ? "checked" : ""}> ${label} <span class="tool">${names}</span></label>`
+          ).join("");
+          return `<form class="grant" data-entity="${esc(entity.name)}" data-address="${esc(g.address)}"><div><strong>${esc(g.address)}</strong> <span class="tool">${g.connected ? "signed in" : "not signed in"}</span></div><div class="checks">${boxes}</div><button name="save">Save tools</button> <button name="remove" class="quiet" type="submit">Remove</button></form>`;
+        }).join("")
       : '<p class="empty">No address yet.</p>';
-    return `<article class="card entity"><h3>${entity.name}</h3>${grants}</article>`;
+    return `<article class="card entity"><h3>${esc(entity.name)}</h3>${grants}</article>`;
   }).join("");
+  board.querySelectorAll("form.grant").forEach(form => {
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      const body = new URLSearchParams();
+      body.set("entity", form.dataset.entity);
+      body.set("address", form.dataset.address);
+      const remove = event.submitter && event.submitter.name === "remove";
+      if (!remove) body.set("actions", new FormData(form).getAll("act").join(","));
+      const response = await fetch(remove ? "/api/remove" : "/api/grant", { method:"POST", headers:{ "Content-Type":"application/x-www-form-urlencoded" }, body });
+      if (!response.ok) alert(await response.text());
+      home();
+    };
+  });
   for (const entity of data.entities) {
     const option = document.createElement("option");
     option.value = entity.name;
@@ -446,4 +500,83 @@ setInterval(home, 4000);
 </script>
 </body>
 </html>"#
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::entity::{self, Action, Entity};
+
+    fn dir(name: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("lucinamail-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        entity::save(
+            &root,
+            &Entity {
+                name: "Desk".into(),
+                grants: Vec::new(),
+            },
+        )
+        .unwrap();
+        root
+    }
+
+    fn form(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn the_desk_saves_the_tools_you_tick_and_removes_an_address() {
+        let root = dir("desk");
+        let add = form(&[
+            ("entity", "Desk"),
+            ("address", "ada@example.com"),
+            ("actions", "list,read,send"),
+            ("kind", "grant"),
+            ("password", ""),
+        ]);
+        route(&root, "POST", "/api/connect", &add).unwrap();
+        let saved = entity::load_named(&root, "Desk").unwrap();
+        let ada = crate::account::Account {
+            name: "ada".into(),
+            user: "ada@example.com".into(),
+            auth: "password".into(),
+            password: String::new(),
+            refresh_token: String::new(),
+            client_id: String::new(),
+            client_secret: String::new(),
+            protocol: "imap".into(),
+            scope: String::new(),
+            token_host: "example.com".into(),
+            token_path: "/token".into(),
+            imap_host: "imap.example.com".into(),
+            imap_port: 993,
+            smtp_host: "smtp.example.com".into(),
+            smtp_port: 465,
+        };
+        assert!(saved.allows(&ada, Action::Send));
+        let narrower = form(&[
+            ("entity", "Desk"),
+            ("address", "ada@example.com"),
+            ("actions", "list"),
+        ]);
+        route(&root, "POST", "/api/grant", &narrower).unwrap();
+        let saved = entity::load_named(&root, "Desk").unwrap();
+        assert!(saved.allows(&ada, Action::List));
+        assert!(!saved.allows(&ada, Action::Send));
+        assert!(!saved.allows(&ada, Action::Read));
+        route(
+            &root,
+            "POST",
+            "/api/remove",
+            &form(&[("entity", "Desk"), ("address", "ada@example.com")]),
+        )
+        .unwrap();
+        assert!(entity::load_named(&root, "Desk").unwrap().grants.is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

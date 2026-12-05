@@ -48,6 +48,7 @@ fn run() -> Result<(), String> {
             desk::serve(&mail_dir())
         }
         Some("entities") => entities(&scope),
+        Some("capabilities") => capabilities(&scope),
         Some("entity") => {
             let name = args.next().ok_or("entity needs a name")?;
             show_entity(&scope, &name)
@@ -110,6 +111,7 @@ fn help() -> &'static str {
      lucinamail --entity <name> list [account]\n\
      lucinamail entities\n\
      lucinamail entity <name>\n\
+     lucinamail capabilities\n\
      lucinamail login outlook <email>\n\
      lucinamail login gmail <email>\n\
      lucinamail folders [account]\n\
@@ -120,10 +122,14 @@ fn help() -> &'static str {
      lucinamail send <account> <to> <subject> <body words...> [--attach=file]\n\
      \n\
      An account is a <name>.account file. An entity is a <name>.entity file.
-     Each grant line names one address and the actions for it: list, read, send, folders.
+     Each grant line names one address and what Lucina may do with it.
+     list is mail_list. read is mail_read and mail_attachment, a pdf or a text file.
+     send is mail_send. folders is mail_folders.
+     Adding an address grants those tools. Removing it takes them away. The mailbox file stays.
+     `capabilities` prints address, account name, connected or missing, then the tools.
      With no entity, this program can use every account. It ships with no entities.
      LUCINAMAIL_ENTITY or --entity limits the run to that entity's addresses and actions.
-     `lucinamail open` is the desk: create an entity and connect an address.
+     `lucinamail open` is the desk: create an entity, then add or remove an address and its tools.
      LUCINAMAIL_DIR overrides the folder.
      On Juno the folder is /data/lucina/mail. On Linux it is ~/.config/lucinamail.
      On macOS it is ~/Library/Application Support/LucinaMail. On Windows it is %APPDATA%\\LucinaMail.
@@ -147,6 +153,14 @@ fn entities(scope: &Scope) -> Result<(), String> {
     }
     for entity in found {
         println!("{}  {}", entity.name, entity.grants.len());
+    }
+    Ok(())
+}
+
+fn capabilities(scope: &Scope) -> Result<(), String> {
+    let accounts = load_all(&mail_dir()).unwrap_or_default();
+    for line in entity::capability_lines(scope, &accounts) {
+        println!("{line}");
     }
     Ok(())
 }

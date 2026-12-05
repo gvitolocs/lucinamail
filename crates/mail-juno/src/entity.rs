@@ -38,6 +38,36 @@ impl Action {
             Self::Folders => "folders",
         }
     }
+
+    /// The Lucina tools this action unlocks. Reading a message also allows a
+    /// pdf or a text file attached to it. The order is stable.
+    pub fn tools(self) -> &'static [&'static str] {
+        match self {
+            Self::List => &["mail_list"],
+            Self::Read => &["mail_read", "mail_attachment"],
+            Self::Send => &["mail_send"],
+            Self::Folders => &["mail_folders"],
+        }
+    }
+}
+
+/// Every action, in the order a grant file and a capability line use.
+pub const ACTIONS: [Action; 4] = [Action::List, Action::Read, Action::Send, Action::Folders];
+
+/// Lucina tool names for these actions, with duplicates removed, in [`ACTIONS`] order.
+pub fn tool_names(actions: &[Action]) -> Vec<&'static str> {
+    let mut names = Vec::new();
+    for action in ACTIONS {
+        if !actions.contains(&action) {
+            continue;
+        }
+        for tool in action.tools() {
+            if !names.contains(tool) {
+                names.push(*tool);
+            }
+        }
+    }
+    names
 }
 
 /// One address, and the actions granted for it.
@@ -172,7 +202,7 @@ pub fn render(entity: &Entity) -> String {
     for grant in &entity.grants {
         text.push_str("grant ");
         text.push_str(&grant.address);
-        for action in [Action::List, Action::Read, Action::Send, Action::Folders] {
+        for action in ACTIONS {
             if grant.actions.contains(&action) {
                 text.push(' ');
                 text.push_str(action.name());
@@ -224,6 +254,81 @@ pub fn add_grant(dir: &Path, name: &str, address: &str, actions: &[Action]) -> R
     }
     save(dir, &entity)?;
     Ok(entity)
+}
+
+/// Replace what an entity may do with one address. The actions named here are
+/// the whole set: one that is left out is no longer granted.
+pub fn set_grant(dir: &Path, name: &str, address: &str, actions: &[Action]) -> Result<Entity, String> {
+    if !valid_name(name) {
+        return Err(format!("bad entity name {name}"));
+    }
+    let mut entity = load_named(dir, name)?;
+    let line = format!(
+        "grant {address} {}",
+        actions.iter().map(|a| a.name()).collect::<Vec<_>>().join(" ")
+    );
+    let parsed = Entity::parse(name, &line)?;
+    let grant = parsed.grants.into_iter().next().ok_or("grant needs an action")?;
+    if let Some(existing) = entity.grants.iter_mut().find(|g| same(&g.address, &grant.address)) {
+        existing.actions = grant.actions;
+    } else {
+        entity.grants.push(grant);
+    }
+    save(dir, &entity)?;
+    Ok(entity)
+}
+
+/// Take an address off an entity. The mailbox file, if there is one, stays.
+pub fn remove_grant(dir: &Path, name: &str, address: &str) -> Result<Entity, String> {
+    if !valid_name(name) {
+        return Err(format!("bad entity name {name}"));
+    }
+    if address.contains('/') || address.contains('\\') || address.trim().is_empty() {
+        return Err("bad address".into());
+    }
+    let mut entity = load_named(dir, name)?;
+    let before = entity.grants.len();
+    entity.grants.retain(|grant| !same(&grant.address, address));
+    if entity.grants.len() == before {
+        return Err(format!("no address {address}"));
+    }
+    save(dir, &entity)?;
+    Ok(entity)
+}
+
+/// One capability line: address, account file name, connected or missing, then
+/// the Lucina tools that address unlocks.
+pub fn capability_line(address: &str, account_name: &str, connected: bool, actions: &[Action]) -> String {
+    let state = if connected { "connected" } else { "missing" };
+    format!(
+        "{address}\t{account_name}\t{state}\t{}",
+        tool_names(actions).join(" ")
+    )
+}
+
+/// What the current scope may do. The owner may use every signed-in mailbox.
+/// An entity may use only the addresses on its grants, including one that is
+/// not signed in yet.
+pub fn capability_lines(scope: &Scope, accounts: &[Account]) -> Vec<String> {
+    match &scope.entity {
+        None => accounts
+            .iter()
+            .map(|account| capability_line(&account.user, &account.name, true, &ACTIONS))
+            .collect(),
+        Some(entity) => entity
+            .grants
+            .iter()
+            .map(|grant| {
+                let account = accounts.iter().find(|account| covers(grant, account));
+                capability_line(
+                    &grant.address,
+                    account.map(|account| account.name.as_str()).unwrap_or(""),
+                    account.is_some(),
+                    &grant.actions,
+                )
+            })
+            .collect(),
+    }
 }
 
 pub fn load_named(dir: &Path, name: &str) -> Result<Entity, String> {
@@ -390,5 +495,67 @@ mod tests {
         assert!(scope
             .require(&account("a", "a@example.com"), Action::Send)
             .is_ok());
+    }
+
+    #[test]
+    fn setting_capabilities_replaces_them_and_removing_an_address_drops_it() {
+        let root = std::env::temp_dir().join(format!("lucinamail-grant-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        save(
+            &root,
+            &Entity {
+                name: "Desk".into(),
+                grants: Vec::new(),
+            },
+        )
+        .unwrap();
+        set_grant(
+            &root,
+            "Desk",
+            "ada@example.com",
+            &[Action::List, Action::Read, Action::Send],
+        )
+        .unwrap();
+        set_grant(&root, "Desk", "ada@example.com", &[Action::Send]).unwrap();
+        let loaded = load_named(&root, "Desk").unwrap();
+        let ada = account("ada", "ada@example.com");
+        assert!(loaded.allows(&ada, Action::Send));
+        assert!(!loaded.allows(&ada, Action::List));
+        assert!(!loaded.allows(&ada, Action::Read));
+        remove_grant(&root, "Desk", "Ada@Example.com").unwrap();
+        assert!(load_named(&root, "Desk").unwrap().grants.is_empty());
+        assert!(remove_grant(&root, "Desk", "ada@example.com").is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_capability_line_names_the_lucina_tools_for_that_address() {
+        let entity = Entity::parse("desk", "grant ada@example.com list read\n").unwrap();
+        let scope = Scope {
+            entity: Some(entity),
+        };
+        let signed_in = account("ada", "ada@example.com");
+        let lines = capability_lines(&scope, &[signed_in]);
+        assert_eq!(
+            lines,
+            vec!["ada@example.com\tada\tconnected\tmail_list mail_read mail_attachment".to_string()]
+        );
+        let missing = capability_lines(
+            &Scope {
+                entity: Some(Entity::parse("desk", "grant bea@example.com send\n").unwrap()),
+            },
+            &[],
+        );
+        assert_eq!(
+            missing,
+            vec!["bea@example.com\t\tmissing\tmail_send".to_string()]
+        );
+        let owner = capability_lines(&Scope::owner(), &[account("ada", "ada@example.com")]);
+        assert_eq!(
+            owner,
+            vec!["ada@example.com\tada\tconnected\tmail_list mail_read mail_attachment mail_send mail_folders"
+                .to_string()]
+        );
     }
 }
