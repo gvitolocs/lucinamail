@@ -137,6 +137,9 @@ pub fn text_of(name: &str, mime: &str, bytes: &[u8]) -> Result<String, String> {
         .collect::<Vec<_>>()
         .join("\n");
     if text.is_empty() {
+        if is_pdf(name, mime) {
+            return Err("this pdf has no text. It may be a picture of the page.".into());
+        }
         return Err("the file has no text".into());
     }
     Ok(clip(&text))
