@@ -192,14 +192,16 @@ fn pdf_text(bytes: &[u8]) -> String {
         let raw = &bytes[data_at..end];
         let header_from = found.saturating_sub(300);
         let header = &bytes[header_from..found];
+        if is_image(header) {
+            at = end + b"endstream".len();
+            continue;
+        }
         let decoded = if find_at(header, b"FlateDecode", 0).is_some() {
             inflate(raw).unwrap_or_else(|| raw.to_vec())
         } else {
             raw.to_vec()
         };
-        if find_at(&decoded, b"Tj", 0).is_some() || find_at(&decoded, b"TJ", 0).is_some() {
-            parts.extend(pdf_strings(&decoded));
-        }
+        parts.extend(shown_strings(&decoded));
         at = end + b"endstream".len();
     }
     parts.join("\n")
@@ -216,32 +218,51 @@ fn inflate(data: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
-fn pdf_strings(data: &[u8]) -> Vec<String> {
+fn is_image(header: &[u8]) -> bool {
+    let header = String::from_utf8_lossy(header);
+    header.contains("/Subtype /Image")
+        || header.contains("/Subtype/Image")
+        || (header.contains("/Image") && header.contains("/Width"))
+}
+
+/// A literal that is actually drawn: it is readable, and `Tj` or `TJ` follows it.
+fn shown_strings(data: &[u8]) -> Vec<String> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < data.len() {
-        match data[i] {
-            b'(' => {
-                let (text, next) = pdf_literal(&data[i + 1..]);
-                if !text.is_empty() {
-                    out.push(text);
-                }
-                i += 1 + next;
-            }
-            b'<' => {
-                if let Some((text, next)) = pdf_hex(&data[i + 1..]) {
-                    if !text.is_empty() {
-                        out.push(text);
-                    }
-                    i += 1 + next;
-                } else {
-                    i += 1;
-                }
-            }
-            _ => i += 1,
+        if data[i] != b'(' {
+            i += 1;
+            continue;
         }
+        let (text, next) = pdf_literal(&data[i + 1..]);
+        let after = i + 1 + next;
+        if readable(&text) && drawn(&data[after..]) {
+            out.push(text);
+        }
+        i = after.max(i + 1);
     }
     out
+}
+
+fn drawn(after: &[u8]) -> bool {
+    let window = &after[..after.len().min(24)];
+    let text = String::from_utf8_lossy(window);
+    let text = text.trim_start();
+    text.starts_with("Tj") || text.starts_with("TJ") || text.starts_with('\'')
+}
+
+fn readable(text: &str) -> bool {
+    let chars: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).collect();
+    if chars.len() < 2 {
+        return false;
+    }
+    let ok = chars
+        .iter()
+        .filter(|c| {
+            c.is_alphanumeric() || matches!(c, '.' | ',' | ':' | ';' | '/' | '-' | '\'' | '(' | ')')
+        })
+        .count();
+    ok * 4 >= chars.len() * 3
 }
 
 fn pdf_literal(data: &[u8]) -> (String, usize) {
@@ -324,41 +345,6 @@ fn pdf_unescape(raw: &[u8]) -> String {
         return String::from_utf16_lossy(&units);
     }
     String::from_utf8_lossy(&bytes).into_owned()
-}
-
-fn pdf_hex(data: &[u8]) -> Option<(String, usize)> {
-    let end = data.iter().position(|b| *b == b'>')?;
-    let hex: Vec<u8> = data[..end]
-        .iter()
-        .copied()
-        .filter(|b| !b.is_ascii_whitespace())
-        .collect();
-    if hex.is_empty() || !hex.iter().all(u8::is_ascii_hexdigit) {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    let mut i = 0;
-    while i < hex.len() {
-        let hi = hex_val(hex[i])?;
-        let lo = if i + 1 < hex.len() {
-            i += 2;
-            hex_val(hex[i - 1])?
-        } else {
-            i += 1;
-            0
-        };
-        bytes.push((hi << 4) | lo);
-    }
-    Some((String::from_utf8_lossy(&bytes).into_owned(), end + 1))
-}
-
-fn hex_val(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    }
 }
 
 fn find_at(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
