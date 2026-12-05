@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 chrono = { workspace = true }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+getrandom = "0.2.17"
 sha2 = "0.10"
 mail-core = { workspace = true }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }

@@ -15,7 +15,7 @@ use std::time::Duration;
 use sha2::{Digest, Sha256};
 
 use crate::net::{https_post, json_string, urlencode};
-use crate::outlook::{parse_token, TokenWait, Tokens};
+use crate::outlook::{parse_token, TokenWait};
 
 const TOKEN_HOST: &str = "www.googleapis.com";
 const TOKEN_PATH: &str = "/oauth2/v3/token";
@@ -222,10 +222,8 @@ fn pkce() -> Result<(String, String), String> {
 }
 
 fn random_bytes(n: usize) -> Result<Vec<u8>, String> {
-    let mut file = fs::File::open("/dev/urandom").map_err(|e| format!("random: {e}"))?;
     let mut buf = vec![0u8; n];
-    file.read_exact(&mut buf)
-        .map_err(|e| format!("random: {e}"))?;
+    getrandom::getrandom(&mut buf).map_err(|e| format!("random: {e}"))?;
     Ok(buf)
 }
 
