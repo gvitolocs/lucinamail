@@ -13,6 +13,10 @@ pub struct Account {
     pub refresh_token: String,
     pub client_id: String,
     pub client_secret: String,
+    /// `imap` or `graph`. Graph is Outlook.
+    pub protocol: String,
+    /// Space-separated scopes sent when refreshing a Graph token.
+    pub scope: String,
     /// Host and path of the OAuth token endpoint. Gmail is the default.
     pub token_host: String,
     pub token_path: String,
@@ -142,6 +146,8 @@ pub fn parse_account(name: &str, text: &str) -> Result<Account, String> {
     let mut refresh_token = None;
     let mut client_id = None;
     let mut client_secret = None;
+    let mut protocol = "imap".to_string();
+    let mut scope = String::new();
     let mut token = "https://oauth2.googleapis.com/token".to_string();
     let mut imap = "imap.gmail.com:993".to_string();
     let mut smtp = "smtp.gmail.com:465".to_string();
@@ -161,11 +167,16 @@ pub fn parse_account(name: &str, text: &str) -> Result<Account, String> {
             "refresh_token" => refresh_token = Some(value),
             "client_id" => client_id = Some(value),
             "client_secret" => client_secret = Some(value),
+            "protocol" => protocol = value,
+            "scope" => scope = value,
             "token" => token = value,
             "imap" => imap = value,
             "smtp" => smtp = value,
             other => return Err(format!("line {}: unknown key {other}", n + 1)),
         }
+    }
+    if protocol != "imap" && protocol != "graph" {
+        return Err(format!("unknown protocol {protocol}"));
     }
     let (imap_host, imap_port) = split_host(&imap, 993)?;
     let (smtp_host, smtp_port) = split_host(&smtp, 465)?;
@@ -192,6 +203,8 @@ pub fn parse_account(name: &str, text: &str) -> Result<Account, String> {
         },
         client_id: client_id.unwrap_or_default(),
         client_secret: client_secret.unwrap_or_default(),
+        protocol,
+        scope,
         token_host,
         token_path,
         imap_host,
@@ -200,7 +213,6 @@ pub fn parse_account(name: &str, text: &str) -> Result<Account, String> {
         smtp_port,
     })
 }
-
 
 fn split_url(value: &str) -> Result<(String, String), String> {
     let rest = value
@@ -218,9 +230,7 @@ fn split_url(value: &str) -> Result<(String, String), String> {
 fn split_host(value: &str, default_port: u16) -> Result<(String, u16), String> {
     match value.rsplit_once(':') {
         Some((host, port)) if !host.is_empty() && port.chars().all(|c| c.is_ascii_digit()) => {
-            let port: u16 = port
-                .parse()
-                .map_err(|_| format!("bad port in {value}"))?;
+            let port: u16 = port.parse().map_err(|_| format!("bad port in {value}"))?;
             Ok((host.to_string(), port))
         }
         _ => Ok((value.to_string(), default_port)),
@@ -275,6 +285,20 @@ mod tests {
         assert_eq!(account.imap_host, "outlook.office365.com");
         assert_eq!(account.smtp_host, "smtp.office365.com");
         assert_eq!(account.smtp_port, 587);
+        assert_eq!(account.protocol, "imap");
+    }
+
+    #[test]
+    fn outlook_graph_keeps_its_scope() {
+        let account = parse_account(
+            "au",
+            "user=au810677@uni.au.dk\nauth=xoauth2\nprotocol=graph\nrefresh_token=rt\nclient_id=id\nscope=offline_access https://graph.microsoft.com/Mail.ReadWrite\ntoken=https://login.microsoftonline.com/common/oauth2/v2.0/token\n",
+        )
+        .unwrap();
+        assert_eq!(account.protocol, "graph");
+        assert_eq!(account.user, "au810677@uni.au.dk");
+        assert!(account.scope.contains("Mail.ReadWrite"));
+        assert_eq!(account.token_host, "login.microsoftonline.com");
     }
 
     #[test]
@@ -290,7 +314,13 @@ mod tests {
             PathBuf::from("/data/lucina/mail")
         );
         assert_eq!(
-            choose_mail_dir(None, None, Some(OsStr::new("/xdg")), Some(OsStr::new("/home/a")), Host::Linux),
+            choose_mail_dir(
+                None,
+                None,
+                Some(OsStr::new("/xdg")),
+                Some(OsStr::new("/home/a")),
+                Host::Linux
+            ),
             PathBuf::from("/xdg/lucinamail")
         );
         assert_eq!(
@@ -302,7 +332,13 @@ mod tests {
             PathBuf::from("/Users/a/Library/Application Support/LucinaMail")
         );
         assert_eq!(
-            choose_mail_dir(None, Some(OsStr::new("C:\\Users\\a\\AppData\\Roaming")), None, None, Host::Windows),
+            choose_mail_dir(
+                None,
+                Some(OsStr::new("C:\\Users\\a\\AppData\\Roaming")),
+                None,
+                None,
+                Host::Windows
+            ),
             PathBuf::from("C:\\Users\\a\\AppData\\Roaming").join("LucinaMail")
         );
     }

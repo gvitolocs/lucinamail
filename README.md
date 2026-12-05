@@ -13,7 +13,7 @@ Your account stays on your computer.
 - On Linux, it is in your config folder.
 - On Windows, it is in AppData.
 
-You can sign in with Gmail, or use a mailbox that has a password.
+You can sign in with Gmail, with Outlook, or use a mailbox that has a password. Outlook is `lucinamail login outlook <email>`. That uses the Office client id from Outlook for Mac and Microsoft Graph.
 
 ## Using LucinaMail
 
@@ -28,8 +28,10 @@ Each message is one line. A tab separates the fields. A line break inside a subj
 | Ask | Command | What comes back |
 |---|---|---|
 | Which accounts are here | `lucinamail` | One line per account: name, then the address |
-| Inbox | `lucinamail list [account] [count]` | One line per message: uid, date, from, subject. An empty inbox is one line: `address: the inbox is empty` |
-| One message | `lucinamail read <account> <uid>` | The text of that message. The uid is the first field from the inbox |
+| Sign in to Outlook | `lucinamail login outlook <email>` | Prints a device code, then `signed in <email>` |
+| Folders | `lucinamail folders [account]` | One line per Outlook folder: id, unread, name |
+| Inbox | `lucinamail list [account] [count] [folder]` | One line per message: id, date, from, subject. An empty inbox is one line: `address: the inbox is empty`. `folder` is inbox, sent, drafts, junk, or trash |
+| One message | `lucinamail read <account> <id>` | The text of that message. The id is the first field from the inbox |
 | Send | `lucinamail send <account> <to> <subject> <message>` | `sent to <address>` |
 
 `count` is how many of the newest messages to show. It defaults to 15.

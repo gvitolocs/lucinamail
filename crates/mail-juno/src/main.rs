@@ -4,6 +4,7 @@
 mod account;
 mod dns;
 mod net;
+mod outlook;
 mod proto;
 
 use std::fs;
@@ -11,7 +12,9 @@ use std::process::ExitCode;
 
 use account::{load_all, load_named, mail_dir};
 use chrono::{DateTime, Utc};
-use mail_core::{AccountId, FolderKind, Message, MessageBody, MessageKey, MessageSummary, ThreadKey};
+use mail_core::{
+    AccountId, FolderKind, Message, MessageBody, MessageKey, MessageSummary, ThreadKey,
+};
 use proto::Attachment;
 
 fn main() -> ExitCode {
@@ -34,22 +37,29 @@ fn run() -> Result<(), String> {
         }
         Some("list") => {
             let account = args.next();
-            let count = args
-                .next()
-                .map(|n| n.parse::<usize>().map_err(|_| format!("bad count {n}")))
-                .transpose()?
-                .unwrap_or(15);
-            list(account.as_deref(), count)
+            let second = args.next();
+            let third = args.next();
+            let (count, folder) = match second.as_deref() {
+                None => (15, None),
+                Some(word) if word.chars().all(|c| c.is_ascii_digit()) => (
+                    word.parse::<usize>()
+                        .map_err(|_| format!("bad count {word}"))?,
+                    third,
+                ),
+                Some(_) => (15, second),
+            };
+            list(account.as_deref(), count, folder.as_deref())
         }
         Some("read") => {
-            let account = args.next().ok_or("read needs an account and a uid")?;
-            let uid = args
-                .next()
-                .ok_or("read needs a uid")?
-                .parse::<u64>()
-                .map_err(|_| "the uid is a number".to_string())?;
-            read(&account, uid)
+            let account = args.next().ok_or("read needs an account and a message")?;
+            let id = args.next().ok_or("read needs a message id")?;
+            read(&account, &id)
         }
+        Some("folders") => {
+            let account = args.next();
+            folders(account.as_deref())
+        }
+        Some("login") => login(&mut args),
         Some("send") => send(&mut args),
         Some("help") | Some("-h") | Some("--help") => {
             println!("{}", help());
@@ -64,14 +74,18 @@ fn help() -> &'static str {
      \n\
      lucinamail                 accounts on this machine\n\
      lucinamail probe           speak TLS to Gmail and print the greeting\n\
-     lucinamail list [account] [count]\n\
-     lucinamail read <account> <uid>\n\
+     lucinamail login outlook <email>\n\
+     lucinamail folders [account]\n\
+     lucinamail list [account] [count] [folder]\n\
+     lucinamail read <account> <id>\n\
      lucinamail send <account> <to> <subject> <body words...> [--attach=file]\n\
      \n\
      An account is a <name>.account file. LUCINAMAIL_DIR overrides the folder.
      On Juno the folder is /data/lucina/mail. On Linux it is ~/.config/lucinamail.
      On macOS it is ~/Library/Application Support/LucinaMail. On Windows it is %APPDATA%\\LucinaMail.
-     A password account has user and password. A Gmail sign-in has auth=xoauth2, refresh_token, client_id and client_secret. Outlook uses the same sign-in with token set to the Microsoft address, and client_secret may be empty."
+     A password account has user and password. A Gmail sign-in has auth=xoauth2, refresh_token, client_id and client_secret.
+     Outlook is `lucinamail login outlook <email>`. That writes protocol=graph and the Office client id from Outlook for Mac. client_secret may be empty.
+     A folder is inbox, sent, drafts, junk, or trash."
 }
 
 fn status() -> Result<(), String> {
@@ -94,8 +108,68 @@ fn field(value: &str) -> String {
     value.replace(['\t', '\r', '\n'], " ")
 }
 
-fn list(name: Option<&str>, count: usize) -> Result<(), String> {
+fn login(args: &mut impl Iterator<Item = String>) -> Result<(), String> {
+    let kind = args
+        .next()
+        .ok_or("login needs outlook and an email address")?;
+    if kind != "outlook" {
+        return Err(format!("login {kind} is not supported\n{}", help()));
+    }
+    let email = args.next().ok_or("login outlook needs an email address")?;
+    let path = outlook::login(&email, &mail_dir())?;
+    println!("signed in {email}");
+    println!("{}", path.display());
+    Ok(())
+}
+
+fn folders(name: Option<&str>) -> Result<(), String> {
     let account = pick(name)?;
+    if account.protocol != "graph" {
+        return Err(format!("{} is not an Outlook mailbox", account.user));
+    }
+    for folder in outlook::list_folders(&account)? {
+        println!(
+            "{}\t{}\t{}",
+            field(&folder.id),
+            field(&folder.unread),
+            field(&folder.name)
+        );
+    }
+    Ok(())
+}
+
+fn list(name: Option<&str>, count: usize, folder: Option<&str>) -> Result<(), String> {
+    let account = pick(name)?;
+    if account.protocol == "graph" {
+        let folder = folder.unwrap_or("inbox");
+        let rows = outlook::list_folder(&account, folder, count)?;
+        if rows.is_empty() {
+            if folder == "inbox" {
+                println!("{}: the inbox is empty", account.user);
+            } else {
+                println!("{}: {folder} is empty", account.user);
+            }
+            return Ok(());
+        }
+        for row in rows {
+            let who = if row.from_name.is_empty() {
+                row.from_email.clone()
+            } else {
+                row.from_name.clone()
+            };
+            println!(
+                "{}\t{}\t{}\t{}",
+                field(&row.id),
+                field(&row.date),
+                field(&who),
+                field(&row.subject)
+            );
+        }
+        return Ok(());
+    }
+    if folder.is_some() {
+        return Err("a folder needs an Outlook mailbox".into());
+    }
     let rows = net::list_inbox(&account, count)?;
     if rows.is_empty() {
         println!("{}: the inbox is empty", account.user);
@@ -138,18 +212,25 @@ fn list(name: Option<&str>, count: usize) -> Result<(), String> {
     Ok(())
 }
 
-fn read(name: &str, uid: u64) -> Result<(), String> {
+fn read(name: &str, id: &str) -> Result<(), String> {
     let account = load_named(&mail_dir(), name)?;
+    if account.protocol == "graph" {
+        println!("{}", outlook::read_message(&account, id)?);
+        return Ok(());
+    }
+    let uid = id
+        .parse::<u64>()
+        .map_err(|_| "the uid is a number".to_string())?;
     let text = net::read_message(&account, uid)?;
     let message = Message {
         summary: MessageSummary {
             key: MessageKey {
                 account: AccountId::new(&account.name),
-                remote_id: uid.to_string(),
+                remote_id: id.to_string(),
             },
             thread: ThreadKey {
                 account: AccountId::new(&account.name),
-                remote_id: uid.to_string(),
+                remote_id: id.to_string(),
             },
             from_name: String::new(),
             from_email: account.user.clone(),
@@ -197,6 +278,14 @@ fn send(args: &mut impl Iterator<Item = String>) -> Result<(), String> {
     }
     let account = load_named(&mail_dir(), &account_name)?;
     let body = body.join(" ");
+    if account.protocol == "graph" {
+        if !attachments.is_empty() {
+            return Err("Outlook send does not attach files yet".into());
+        }
+        outlook::send(&account, &to, &subject, &body)?;
+        println!("sent to {to}");
+        return Ok(());
+    }
     net::send(
         &account,
         &proto::Outgoing {
