@@ -129,7 +129,7 @@ fn help() -> &'static str {
      On macOS it is ~/Library/Application Support/LucinaMail. On Windows it is %APPDATA%\\LucinaMail.
      A password account has user and password. A Gmail sign-in has auth=xoauth2, refresh_token, client_id and client_secret.
      Outlook is `lucinamail login outlook <email>`. That writes protocol=graph. The client id is read from LUCINAMAIL_OUTLOOK_CLIENT_ID. client_secret may be empty.
-     Gmail is `lucinamail login gmail <email>`. The client id is read from LUCINAMAIL_GMAIL_CLIENT_ID, and the client secret from LUCINAMAIL_GMAIL_CLIENT_SECRET when the client has one.
+     Gmail is `lucinamail login gmail <email>`. That is IMAP XOAUTH2: the browser signs in, and the code returns to this machine. LUCINAMAIL_GMAIL_CLIENT_ID overrides the built-in mail client.
      A folder is inbox, sent, drafts, junk, or trash.
      `attachments` names the files on one message. `attachment` reads one pdf or text file.
      Files on a message in Junk or Deleted stay closed, and so does anything that is not a pdf or a text file."

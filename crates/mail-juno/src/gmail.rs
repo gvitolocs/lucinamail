@@ -1,37 +1,49 @@
-//! Gmail signs in with a device code and IMAP XOAUTH2.
-//! The client id is read from `LUCINAMAIL_GMAIL_CLIENT_ID`. A client secret, when the
-//! Google client has one, is read from `LUCINAMAIL_GMAIL_CLIENT_SECRET`.
+//! Gmail signs in the way a desktop mail program does: IMAP and SMTP with XOAUTH2.
+//!
+//! Thunderbird and K-9 do not use an app that is still in Google's testing mode.
+//! They send the browser to Google for `https://mail.google.com/`, with PKCE, and
+//! take the code back on `http://127.0.0.1` with a port. The client values are the
+//! public ones Thunderbird ships for that flow (`OAuth2Providers.sys.mjs`). An
+//! environment variable can name a different client.
 
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::thread;
 use std::time::Duration;
+
+use sha2::{Digest, Sha256};
 
 use crate::net::{https_post, json_string, urlencode};
 use crate::outlook::{parse_token, TokenWait, Tokens};
 
-const HOST: &str = "oauth2.googleapis.com";
-const DEVICE_PATH: &str = "/device/code";
-const TOKEN_PATH: &str = "/token";
-const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
+const TOKEN_HOST: &str = "www.googleapis.com";
+const TOKEN_PATH: &str = "/oauth2/v3/token";
+const TOKEN_URL: &str = "https://www.googleapis.com/oauth2/v3/token";
+const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/auth";
 const SCOPE: &str = "https://mail.google.com/";
+/// Public desktop client Thunderbird registers for Gmail IMAP.
+const MAIL_CLIENT_ID: &str =
+    "406964657835-aq8lmia8j95dhl1a2bvharmfk3t1hgqj.apps.googleusercontent.com";
+const MAIL_CLIENT_SECRET: &str = "kSmqreRr0qwBWJgbf5Y-PjSU";
 
 struct Client {
     id: String,
     secret: String,
 }
 
-fn client() -> Result<Client, String> {
+fn client() -> Client {
     let id = std::env::var("LUCINAMAIL_GMAIL_CLIENT_ID").unwrap_or_default();
     if id.is_empty() {
-        return Err("LUCINAMAIL_GMAIL_CLIENT_ID is empty".into());
+        return Client {
+            id: MAIL_CLIENT_ID.into(),
+            secret: MAIL_CLIENT_SECRET.into(),
+        };
     }
-    Ok(Client {
+    Client {
         id,
         secret: std::env::var("LUCINAMAIL_GMAIL_CLIENT_SECRET").unwrap_or_default(),
-    })
+    }
 }
 
 pub fn device_body(client_id: &str) -> String {
@@ -55,6 +67,7 @@ pub fn poll_body(client_id: &str, client_secret: &str, device_code: &str) -> Str
     body
 }
 
+#[allow(dead_code)]
 pub struct Prompt {
     pub user_code: String,
     pub device_code: String,
@@ -108,33 +121,34 @@ fn device_flow_refused(err: &str) -> bool {
         || err.contains("unauthorized_client")
 }
 
-/// A desktop Google client cannot use the device flow. The browser on this machine
-/// approves the account, and the code comes back to 127.0.0.1.
+/// The browser on this machine approves the account. The code comes back to
+/// `http://127.0.0.1` with a free port, which is what a desktop mail program registers.
 fn loopback(client: &Client, email: &str, dir: &Path) -> Result<PathBuf, String> {
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| format!("sign-in port: {e}"))?;
     listener.set_nonblocking(false).map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let redirect = format!("http://127.0.0.1:{port}");
-    let url = format!(
-        "https://accounts.google.com/o/oauth2/v2/auth?client_id={}&redirect_uri={}&response_type=code&scope={}&access_type=offline&prompt=consent&login_hint={}",
-        urlencode(&client.id),
-        urlencode(&redirect),
-        urlencode(SCOPE),
-        urlencode(email)
-    );
+    let (verifier, challenge) = pkce()?;
+    let url = authorize_url(&client.id, &redirect, email, &challenge);
     println!("Sign in to {email} in the browser on this machine.");
     let _ = std::process::Command::new("open").arg(&url).status();
     let code = wait_for_code(&listener)?;
     let mut body = format!(
-        "code={}&client_id={}&redirect_uri={}&grant_type=authorization_code",
+        "code={}&client_id={}&redirect_uri={}&grant_type=authorization_code&code_verifier={}",
         urlencode(&code),
         urlencode(&client.id),
-        urlencode(&redirect)
+        urlencode(&redirect),
+        urlencode(&verifier)
     );
     if !client.secret.is_empty() {
         body.push_str(&format!("&client_secret={}", urlencode(&client.secret)));
     }
-    let reply = https_post(HOST, TOKEN_PATH, "application/x-www-form-urlencoded", &body)?;
+    let reply = https_post(
+        TOKEN_HOST,
+        TOKEN_PATH,
+        "application/x-www-form-urlencoded",
+        &body,
+    )?;
     let tokens = match parse_token(&reply) {
         Ok(tokens) => tokens,
         Err(TokenWait::Failed(err)) => return Err(err),
@@ -181,51 +195,64 @@ fn query(path: &str, key: &str) -> Option<String> {
     None
 }
 
-/// Ask Google for a device code, wait until that Gmail account approves it, and write the
-/// account file. The refresh token is written to disk and is not returned.
+/// Open the browser for this Gmail account and write the account file.
+/// The refresh token is written to disk and is not returned.
 pub fn login(email: &str, dir: &Path) -> Result<PathBuf, String> {
-    let client = client()?;
-    let name = account_name(email)?;
-    let started = https_post(
-        HOST,
-        DEVICE_PATH,
-        "application/x-www-form-urlencoded",
-        &device_body(&client.id),
-    )?;
-    let prompt = match parse_device(&started) {
-        Ok(prompt) => prompt,
-        Err(err) if device_flow_refused(&err) => return loopback(&client, email, dir),
-        Err(err) => return Err(err),
-    };
-    println!(
-        "Open {} and enter {} for {email}",
-        prompt.verification_url, prompt.user_code
-    );
-    let wait = Duration::from_secs(prompt.interval.max(1));
-    let rounds = (prompt.expires_in / prompt.interval.max(1)).clamp(1, 360);
-    let mut tokens: Option<Tokens> = None;
-    for _ in 0..rounds {
-        thread::sleep(wait);
-        let body = https_post(
-            HOST,
-            TOKEN_PATH,
-            "application/x-www-form-urlencoded",
-            &poll_body(&client.id, &client.secret, &prompt.device_code),
-        )?;
-        match parse_token(&body) {
-            Ok(got) => {
-                tokens = Some(got);
-                break;
-            }
-            Err(TokenWait::Pending) => continue,
-            Err(TokenWait::Failed(err)) => return Err(err),
+    account_name(email)?;
+    loopback(&client(), email, dir)
+}
+
+/// The authorization URL a desktop mail program opens. `redirect` is `http://127.0.0.1` plus a port.
+pub fn authorize_url(client_id: &str, redirect: &str, email: &str, challenge: &str) -> String {
+    format!(
+        "{AUTH_URL}?response_type=code&client_id={}&redirect_uri={}&scope={}&login_hint={}&code_challenge_method=S256&code_challenge={}&access_type=offline",
+        urlencode(client_id),
+        urlencode(redirect),
+        urlencode(SCOPE),
+        urlencode(email),
+        urlencode(challenge)
+    )
+}
+
+fn pkce() -> Result<(String, String), String> {
+    let raw = random_bytes(48)?;
+    let verifier = base64url(&raw);
+    let challenge = base64url(&Sha256::digest(verifier.as_bytes()));
+    Ok((verifier, challenge))
+}
+
+fn random_bytes(n: usize) -> Result<Vec<u8>, String> {
+    let mut file = fs::File::open("/dev/urandom").map_err(|e| format!("random: {e}"))?;
+    let mut buf = vec![0u8; n];
+    file.read_exact(&mut buf)
+        .map_err(|e| format!("random: {e}"))?;
+    Ok(buf)
+}
+
+fn base64url(bytes: &[u8]) -> String {
+    const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut out = String::new();
+    let mut i = 0;
+    while i + 3 <= bytes.len() {
+        let n = ((bytes[i] as u32) << 16) | ((bytes[i + 1] as u32) << 8) | bytes[i + 2] as u32;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(TABLE[((n >> 6) & 63) as usize] as char);
+        out.push(TABLE[(n & 63) as usize] as char);
+        i += 3;
+    }
+    if i < bytes.len() {
+        let mut n = (bytes[i] as u32) << 16;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        if i + 1 < bytes.len() {
+            n |= (bytes[i + 1] as u32) << 8;
+            out.push(TABLE[((n >> 12) & 63) as usize] as char);
+            out.push(TABLE[((n >> 6) & 63) as usize] as char);
+        } else {
+            out.push(TABLE[((n >> 12) & 63) as usize] as char);
         }
     }
-    let tokens = tokens.ok_or("the sign-in was not finished in time")?;
-    if tokens.refresh_token.is_empty() {
-        return Err("the sign-in did not return a refresh token".into());
-    }
-    write_account(dir, &name, email, &client, &tokens.refresh_token)
+    out
 }
 
 fn write_account(
@@ -318,5 +345,18 @@ mod tests {
             query("/back?code=abc&scope=x", "code").as_deref(),
             Some("abc")
         );
+    }
+
+    #[test]
+    fn the_browser_url_is_the_desktop_mail_flow() {
+        let url = authorize_url("test-client", "http://127.0.0.1:1", "a@b.c", "challenge");
+        assert!(url.starts_with("https://accounts.google.com/o/oauth2/auth?"));
+        assert!(url.contains("scope=https%3A%2F%2Fmail.google.com%2F"));
+        assert!(url.contains("code_challenge_method=S256"));
+        assert!(url.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A1"));
+        assert!(url.contains("login_hint=a%40b.c"));
+        let (verifier, challenge) = pkce().unwrap();
+        assert!(verifier.len() >= 43);
+        assert!(!challenge.contains('+') && !challenge.contains('/') && !challenge.contains('='));
     }
 }
