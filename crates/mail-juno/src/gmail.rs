@@ -3,6 +3,8 @@
 //! Google client has one, is read from `LUCINAMAIL_GMAIL_CLIENT_SECRET`.
 
 use std::fs;
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
@@ -99,6 +101,86 @@ fn account_name(email: &str) -> Result<String, String> {
     crate::outlook::account_name(email)
 }
 
+fn device_flow_refused(err: &str) -> bool {
+    let err = err.to_ascii_lowercase();
+    err.contains("invalid client")
+        || err.contains("client type")
+        || err.contains("unauthorized_client")
+}
+
+/// A desktop Google client cannot use the device flow. The browser on this machine
+/// approves the account, and the code comes back to 127.0.0.1.
+fn loopback(client: &Client, email: &str, dir: &Path) -> Result<PathBuf, String> {
+    let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| format!("sign-in port: {e}"))?;
+    listener.set_nonblocking(false).map_err(|e| e.to_string())?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let redirect = format!("http://127.0.0.1:{port}");
+    let url = format!(
+        "https://accounts.google.com/o/oauth2/v2/auth?client_id={}&redirect_uri={}&response_type=code&scope={}&access_type=offline&prompt=consent&login_hint={}",
+        urlencode(&client.id),
+        urlencode(&redirect),
+        urlencode(SCOPE),
+        urlencode(email)
+    );
+    println!("Sign in to {email} in the browser on this machine.");
+    let _ = std::process::Command::new("open").arg(&url).status();
+    let code = wait_for_code(&listener)?;
+    let mut body = format!(
+        "code={}&client_id={}&redirect_uri={}&grant_type=authorization_code",
+        urlencode(&code),
+        urlencode(&client.id),
+        urlencode(&redirect)
+    );
+    if !client.secret.is_empty() {
+        body.push_str(&format!("&client_secret={}", urlencode(&client.secret)));
+    }
+    let reply = https_post(HOST, TOKEN_PATH, "application/x-www-form-urlencoded", &body)?;
+    let tokens = match parse_token(&reply) {
+        Ok(tokens) => tokens,
+        Err(TokenWait::Failed(err)) => return Err(err),
+        Err(TokenWait::Pending) => return Err("the sign-in is still waiting".into()),
+    };
+    if tokens.refresh_token.is_empty() {
+        return Err("the sign-in did not return a refresh token".into());
+    }
+    let name = account_name(email)?;
+    write_account(dir, &name, email, client, &tokens.refresh_token)
+}
+
+fn wait_for_code(listener: &TcpListener) -> Result<String, String> {
+    let (mut stream, _) = listener
+        .accept()
+        .map_err(|e| format!("the browser did not return: {e}"))?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(30)))
+        .map_err(|e| e.to_string())?;
+    let mut buf = [0u8; 4096];
+    let n = stream.read(&mut buf).map_err(|e| e.to_string())?;
+    let request = String::from_utf8_lossy(&buf[..n]);
+    let page = "HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nSigned in. You can close this window.\n";
+    let _ = stream.write_all(page.as_bytes());
+    let path = request
+        .lines()
+        .next()
+        .and_then(|line| line.split_whitespace().nth(1))
+        .unwrap_or("");
+    if let Some(err) = query(path, "error") {
+        return Err(err);
+    }
+    query(path, "code").ok_or_else(|| "the browser returned no code".into())
+}
+
+fn query(path: &str, key: &str) -> Option<String> {
+    let query = path.split_once('?')?.1;
+    for pair in query.split('&') {
+        let (name, value) = pair.split_once('=')?;
+        if name == key {
+            return Some(value.replace('+', " "));
+        }
+    }
+    None
+}
+
 /// Ask Google for a device code, wait until that Gmail account approves it, and write the
 /// account file. The refresh token is written to disk and is not returned.
 pub fn login(email: &str, dir: &Path) -> Result<PathBuf, String> {
@@ -110,7 +192,11 @@ pub fn login(email: &str, dir: &Path) -> Result<PathBuf, String> {
         "application/x-www-form-urlencoded",
         &device_body(&client.id),
     )?;
-    let prompt = parse_device(&started)?;
+    let prompt = match parse_device(&started) {
+        Ok(prompt) => prompt,
+        Err(err) if device_flow_refused(&err) => return loopback(&client, email, dir),
+        Err(err) => return Err(err),
+    };
     println!(
         "Open {} and enter {} for {email}",
         prompt.verification_url, prompt.user_code
@@ -222,5 +308,15 @@ mod tests {
         assert!(file.contains("imap=imap.gmail.com:993"));
         assert!(file.contains("refresh_token=rt"));
         assert!(!file.contains("client_secret"));
+    }
+
+    #[test]
+    fn a_desktop_client_goes_to_the_browser() {
+        assert!(device_flow_refused("Invalid client type."));
+        assert!(!device_flow_refused("the sign-in was not finished"));
+        assert_eq!(
+            query("/back?code=abc&scope=x", "code").as_deref(),
+            Some("abc")
+        );
     }
 }
