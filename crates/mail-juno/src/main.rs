@@ -2,6 +2,7 @@
 //! It is part of the Lucina app, and it also installs on its own on Juno, macOS, Linux and Windows.
 
 mod account;
+mod attach;
 mod desk;
 mod dns;
 mod entity;
@@ -13,8 +14,8 @@ use std::fs;
 use std::process::ExitCode;
 
 use account::{load_all, load_named, mail_dir};
-use entity::{command_words, Action, Scope};
 use chrono::{DateTime, Utc};
+use entity::{command_words, Action, Scope};
 use mail_core::{
     AccountId, FolderKind, Message, MessageBody, MessageKey, MessageSummary, ThreadKey,
 };
@@ -70,6 +71,21 @@ fn run() -> Result<(), String> {
             let id = args.next().ok_or("read needs a message id")?;
             read(&scope, &account, &id)
         }
+        Some("attachments") => {
+            let account = args
+                .next()
+                .ok_or("attachments needs an account and a message")?;
+            let id = args.next().ok_or("attachments needs a message id")?;
+            attachments(&scope, &account, &id)
+        }
+        Some("attachment") => {
+            let account = args
+                .next()
+                .ok_or("attachment needs an account, a message and a file")?;
+            let id = args.next().ok_or("attachment needs a message id")?;
+            let name = args.collect::<Vec<_>>().join(" ");
+            attachment(&scope, &account, &id, &name)
+        }
         Some("folders") => {
             let account = args.next();
             folders(&scope, account.as_deref())
@@ -97,6 +113,8 @@ fn help() -> &'static str {
      lucinamail folders [account]\n\
      lucinamail list [account] [count] [folder]\n\
      lucinamail read <account> <id>\n\
+     lucinamail attachments <account> <id>\n\
+     lucinamail attachment <account> <id> <file>\n\
      lucinamail send <account> <to> <subject> <body words...> [--attach=file]\n\
      \n\
      An account is a <name>.account file. An entity is a <name>.entity file.
@@ -109,7 +127,9 @@ fn help() -> &'static str {
      On macOS it is ~/Library/Application Support/LucinaMail. On Windows it is %APPDATA%\\LucinaMail.
      A password account has user and password. A Gmail sign-in has auth=xoauth2, refresh_token, client_id and client_secret.
      Outlook is `lucinamail login outlook <email>`. That writes protocol=graph. The client id is read from LUCINAMAIL_OUTLOOK_CLIENT_ID. client_secret may be empty.
-     A folder is inbox, sent, drafts, junk, or trash."
+     A folder is inbox, sent, drafts, junk, or trash.
+     `attachments` names the files on one message. `attachment` reads one pdf or text file.
+     Files on a message in Junk or Deleted stay closed, and so does anything that is not a pdf or a text file."
 }
 
 fn entities(scope: &Scope) -> Result<(), String> {
@@ -323,6 +343,24 @@ fn read(scope: &Scope, name: &str, id: &str) -> Result<(), String> {
         label_ids: Vec::new(),
     };
     println!("{}", message.body.plain);
+    Ok(())
+}
+
+fn attachments(scope: &Scope, name: &str, id: &str) -> Result<(), String> {
+    let account = open(scope, name, Action::Read)?;
+    if account.protocol != "graph" {
+        return Err(format!("{} is not an Outlook mailbox", account.user));
+    }
+    println!("{}", outlook::attachment_lines(&account, id)?);
+    Ok(())
+}
+
+fn attachment(scope: &Scope, name: &str, id: &str, file: &str) -> Result<(), String> {
+    let account = open(scope, name, Action::Read)?;
+    if account.protocol != "graph" {
+        return Err(format!("{} is not an Outlook mailbox", account.user));
+    }
+    println!("{}", outlook::attachment_text(&account, id, file)?);
     Ok(())
 }
 

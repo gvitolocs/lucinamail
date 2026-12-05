@@ -344,6 +344,90 @@ pub fn read_message(account: &Account, id: &str) -> Result<String, String> {
     ))
 }
 
+/// Names on one message. A Junk or Deleted message is marked closed and is not downloaded.
+pub fn attachment_lines(account: &Account, id: &str) -> Result<String, String> {
+    let token = access(account)?;
+    let blocked = folder_blocks_attachments(&token, id)?;
+    let files = attachment_files(&token, id)?;
+    if files.is_empty() {
+        return Ok("no attachments".into());
+    }
+    let mut lines = Vec::new();
+    if blocked {
+        lines
+            .push("this message is in Junk or Deleted, so its attachments stay closed".to_string());
+    }
+    for file in &files {
+        lines.push(crate::attach::list_line(file));
+    }
+    Ok(lines.join("\n"))
+}
+
+/// The text of one pdf or text file. Other files, and files on Junk or Deleted mail, are refused.
+pub fn attachment_text(account: &Account, id: &str, name: &str) -> Result<String, String> {
+    let token = access(account)?;
+    let blocked = folder_blocks_attachments(&token, id)?;
+    let files = attachment_files(&token, id)?;
+    let file = crate::attach::pick(&files, name)?;
+    if let Some(why) = crate::attach::refuse(file, blocked) {
+        return Err(format!("{}: {why}", file.name));
+    }
+    if file.id.is_empty() {
+        return Err(format!("{} has no id", file.name));
+    }
+    let bytes = attachment_bytes(&token, id, &file.id)?;
+    let text = crate::attach::text_of(&file.name, &file.mime, &bytes)?;
+    Ok(format!("{}\n\n{text}", file.name))
+}
+
+fn attachment_files(token: &str, id: &str) -> Result<Vec<crate::attach::File>, String> {
+    let path = format!(
+        "/v1.0/me/messages/{}/attachments?$select=id,name,contentType,size,isInline",
+        urlencode(id)
+    );
+    let body = https("GET", GRAPH_HOST, &path, None, Some(token))?;
+    if let Some(err) = graph_error(&body) {
+        return Err(err);
+    }
+    Ok(crate::attach::parse_list(&body))
+}
+
+fn folder_blocks_attachments(token: &str, id: &str) -> Result<bool, String> {
+    let path = format!("/v1.0/me/messages/{}?$select=parentFolderId", urlencode(id));
+    let body = https("GET", GRAPH_HOST, &path, None, Some(token))?;
+    if let Some(err) = graph_error(&body) {
+        return Err(err);
+    }
+    let parent = json_string(&body, "parentFolderId").unwrap_or_default();
+    let junk = well_known_folder_id(token, "junkemail");
+    let deleted = well_known_folder_id(token, "deleteditems");
+    Ok(crate::attach::blocked_folder(
+        &parent,
+        junk.as_deref(),
+        deleted.as_deref(),
+    ))
+}
+
+fn well_known_folder_id(token: &str, name: &str) -> Option<String> {
+    let path = format!("/v1.0/me/mailFolders/{name}?$select=id");
+    let body = https("GET", GRAPH_HOST, &path, None, Some(token)).ok()?;
+    json_string(&body, "id")
+}
+
+fn attachment_bytes(token: &str, message: &str, file: &str) -> Result<Vec<u8>, String> {
+    let path = format!(
+        "/v1.0/me/messages/{}/attachments/{}",
+        urlencode(message),
+        urlencode(file)
+    );
+    let body = https("GET", GRAPH_HOST, &path, None, Some(token))?;
+    if let Some(err) = graph_error(&body) {
+        return Err(err);
+    }
+    let encoded = json_string(&body, "contentBytes").ok_or("the attachment has no bytes")?;
+    crate::proto::b64_decode(&encoded)
+}
+
 pub fn list_folders(account: &Account) -> Result<Vec<GraphFolder>, String> {
     let token = access(account)?;
     let body = https(
