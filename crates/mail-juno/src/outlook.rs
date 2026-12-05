@@ -218,6 +218,27 @@ pub fn account_name(email: &str) -> Result<String, String> {
 
 /// Ask Microsoft for a device code, wait until it is approved, and write the
 /// account file. The refresh token is written to disk and is not returned.
+pub fn begin(client_id: &str) -> Result<DevicePrompt, String> {
+    let started = https_post(
+        TOKEN_HOST,
+        DEVICE_PATH,
+        "application/x-www-form-urlencoded",
+        &device_body(client_id),
+    )?;
+    parse_device(&started)
+}
+
+pub fn poll_once(client_id: &str, device_code: &str) -> Result<Tokens, TokenWait> {
+    let body = https_post(
+        TOKEN_HOST,
+        TOKEN_PATH,
+        "application/x-www-form-urlencoded",
+        &poll_body(client_id, device_code),
+    )
+    .map_err(TokenWait::Failed)?;
+    parse_token(&body)
+}
+
 pub fn login(email: &str, dir: &Path) -> Result<PathBuf, String> {
     let client_id = outlook_client_id()?;
     let name = account_name(email)?;

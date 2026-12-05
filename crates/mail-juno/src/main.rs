@@ -2,6 +2,7 @@
 //! It is part of the Lucina app, and it also installs on its own on Juno, macOS, Linux and Windows.
 
 mod account;
+mod desk;
 mod dns;
 mod entity;
 mod net;
@@ -37,6 +38,12 @@ fn run() -> Result<(), String> {
         Some("probe") => {
             println!("{}", net::probe()?);
             Ok(())
+        }
+        Some("open") => {
+            if scope.entity.is_some() {
+                return Err("an entity cannot open the desk".into());
+            }
+            desk::serve(&mail_dir())
         }
         Some("entities") => entities(&scope),
         Some("entity") => {
@@ -82,6 +89,7 @@ fn help() -> &'static str {
      \n\
      lucinamail                 accounts on this machine\n\
      lucinamail probe           speak TLS to Gmail and print the greeting\n\
+     lucinamail open\n\
      lucinamail --entity <name> list [account]\n\
      lucinamail entities\n\
      lucinamail entity <name>\n\
@@ -93,8 +101,9 @@ fn help() -> &'static str {
      \n\
      An account is a <name>.account file. An entity is a <name>.entity file.
      Each grant line names one address and the actions for it: list, read, send, folders.
-     With no entity, this program can use every account. LUCINAMAIL_ENTITY or --entity
-     limits the run to that entity's addresses and actions.
+     With no entity, this program can use every account. It ships with no entities.
+     LUCINAMAIL_ENTITY or --entity limits the run to that entity's addresses and actions.
+     `lucinamail open` is the desk: create an entity and connect an address.
      LUCINAMAIL_DIR overrides the folder.
      On Juno the folder is /data/lucina/mail. On Linux it is ~/.config/lucinamail.
      On macOS it is ~/Library/Application Support/LucinaMail. On Windows it is %APPDATA%\\LucinaMail.

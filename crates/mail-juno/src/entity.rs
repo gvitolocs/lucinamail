@@ -30,7 +30,7 @@ impl Action {
         }
     }
 
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::List => "list",
             Self::Read => "read",
@@ -165,6 +165,65 @@ fn covers(grant: &Grant, account: &Account) -> bool {
 
 fn same(left: &str, right: &str) -> bool {
     left.eq_ignore_ascii_case(right)
+}
+
+pub fn render(entity: &Entity) -> String {
+    let mut text = String::from("# LucinaMail entity\n");
+    for grant in &entity.grants {
+        text.push_str("grant ");
+        text.push_str(&grant.address);
+        for action in [Action::List, Action::Read, Action::Send, Action::Folders] {
+            if grant.actions.contains(&action) {
+                text.push(' ');
+                text.push_str(action.name());
+            }
+        }
+        text.push('\n');
+    }
+    text
+}
+
+pub fn save(dir: &Path, entity: &Entity) -> Result<std::path::PathBuf, String> {
+    if !valid_name(&entity.name) {
+        return Err(format!("bad entity name {}", entity.name));
+    }
+    fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let path = dir.join(format!("{}.entity", entity.name));
+    fs::write(&path, render(entity)).map_err(|e| format!("{}: {e}", path.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    Ok(path)
+}
+
+pub fn add_grant(dir: &Path, name: &str, address: &str, actions: &[Action]) -> Result<Entity, String> {
+    if !valid_name(name) {
+        return Err(format!("bad entity name {name}"));
+    }
+    let mut entity = load_named(dir, name).unwrap_or(Entity {
+        name: name.to_string(),
+        grants: Vec::new(),
+    });
+    let line = format!(
+        "grant {address} {}",
+        actions.iter().map(|a| a.name()).collect::<Vec<_>>().join(" ")
+    );
+    let parsed = Entity::parse(name, &line)?;
+    let grant = parsed.grants.into_iter().next().ok_or("grant needs an action")?;
+    if let Some(existing) = entity.grants.iter_mut().find(|g| same(&g.address, &grant.address)) {
+        for action in grant.actions {
+            if !existing.actions.contains(&action) {
+                existing.actions.push(action);
+            }
+        }
+    } else {
+        entity.grants.push(grant);
+    }
+    save(dir, &entity)?;
+    Ok(entity)
 }
 
 pub fn load_named(dir: &Path, name: &str) -> Result<Entity, String> {
@@ -305,6 +364,19 @@ mod tests {
         assert!(Entity::parse("x", "allow all\n").is_err());
         assert!(Entity::parse("x", "grant user@example.com fly\n").is_err());
         assert!(Entity::parse("x", "grant user@example.com\n").is_err());
+    }
+
+    #[test]
+    fn a_saved_entity_comes_back_with_the_same_grants() {
+        let root = std::env::temp_dir().join(format!("lucinamail-entity-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        assert!(load_all(&root).unwrap().is_empty());
+        add_grant(&root, "Desk", "ada@example.com", &[Action::List, Action::Read]).unwrap();
+        let loaded = load_named(&root, "Desk").unwrap();
+        assert!(loaded.allows(&account("desk", "ada@example.com"), Action::Read));
+        assert!(!loaded.allows(&account("desk", "ada@example.com"), Action::Send));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

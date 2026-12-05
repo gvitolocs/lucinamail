@@ -15,7 +15,7 @@ Your account stays on your computer.
 
 You can sign in with Gmail, with Outlook, or use a mailbox that has a password. Outlook is `lucinamail login outlook <email>`. The client id is read from `LUCINAMAIL_OUTLOOK_CLIENT_ID`. Mail goes through Microsoft Graph.
 
-An entity is a `<name>.entity` file beside the accounts. Each `grant` line names one address and the actions that entity may do with it: `list`, `read`, `send`, `folders`. Run with `--entity <name>` or `LUCINAMAIL_ENTITY`. With no entity, the program can use every account on the machine. An entity sees only its addresses, and only for the actions it was given.
+LucinaMail ships with no entities. You create one in the desk (`lucinamail open`) or with a `<name>.entity` file. Each `grant` line names one address and the actions that entity may do with it: `list`, `read`, `send`, `folders`. Run with `--entity <name>` or `LUCINAMAIL_ENTITY`. With no entity set, the program can use every account on the machine. An entity sees only its addresses, and only for the actions it was given.
 
 ## Using LucinaMail
 
