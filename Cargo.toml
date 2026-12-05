@@ -18,5 +18,5 @@ async-trait = "0.1"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
-uuid = { version = "1", features = ["v4", "serde"] }
+uuid = { version = "~1.26", features = ["v4", "serde"] }
 mail-core = { path = "crates/mail-core" }
