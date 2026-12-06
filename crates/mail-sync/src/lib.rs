@@ -1,4 +1,4 @@
-//! The local SQLite cache and the sync scheduler for LucinaMail — contracts C02
+//! The local SQLite cache and the sync scheduler for LuciMail — contracts C02
 //! and C06.
 //!
 //! Two halves belong together here: the cache is only correct if the writer knows
@@ -25,7 +25,7 @@
 //!
 //! * The interval is a pure function of mode, connectivity and the last outcome:
 //!   manual has no timer, active is 45 seconds, background 5 minutes, battery 15
-//!   minutes, offline issues no request. See [`next_request`]. LucinaMail polls;
+//!   minutes, offline issues no request. See [`next_request`]. LuciMail polls;
 //!   there is no push channel in this contract.
 //! * A first pass stops at 50 messages so the list can render, and a full pass is
 //!   capped at 200. Both are configurable through [`SyncLimits`].

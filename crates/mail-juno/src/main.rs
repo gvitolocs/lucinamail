@@ -1,4 +1,4 @@
-//! LucinaMail. One program for the inbox, one message, and sending.
+//! LuciMail. One program for the inbox, one message, and sending.
 //! It is part of the Lucina app, and it also installs on its own on Juno, macOS, Linux and Windows.
 
 mod account;
@@ -26,7 +26,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("lucinamail: {e}");
+            eprintln!("lucimail: {e}");
             ExitCode::from(1)
         }
     }
@@ -103,23 +103,23 @@ fn run() -> Result<(), String> {
 }
 
 fn help() -> &'static str {
-    "LucinaMail\n\
+    "LuciMail\n\
      \n\
-     lucinamail                 accounts on this machine\n\
-     lucinamail probe           speak TLS to Gmail and print the greeting\n\
-     lucinamail open\n\
-     lucinamail --entity <name> list [account]\n\
-     lucinamail entities\n\
-     lucinamail entity <name>\n\
-     lucinamail capabilities\n\
-     lucinamail login outlook <email>\n\
-     lucinamail login gmail <email>\n\
-     lucinamail folders [account]\n\
-     lucinamail list [account] [count] [folder]\n\
-     lucinamail read <account> <id>\n\
-     lucinamail attachments <account> <id>\n\
-     lucinamail attachment <account> <id> <file>\n\
-     lucinamail send <account> <to> <subject> <body words...> [--attach=file]\n\
+     lucimail                 accounts on this machine\n\
+     lucimail probe           speak TLS to Gmail and print the greeting\n\
+     lucimail open\n\
+     lucimail --entity <name> list [account]\n\
+     lucimail entities\n\
+     lucimail entity <name>\n\
+     lucimail capabilities\n\
+     lucimail login outlook <email>\n\
+     lucimail login gmail <email>\n\
+     lucimail folders [account]\n\
+     lucimail list [account] [count] [folder]\n\
+     lucimail read <account> <id>\n\
+     lucimail attachments <account> <id>\n\
+     lucimail attachment <account> <id> <file>\n\
+     lucimail send <account> <to> <subject> <body words...> [--attach=file]\n\
      \n\
      An account is a <name>.account file. An entity is a <name>.entity file.
      Each grant line names one address and what Lucina may do with it.
@@ -128,14 +128,14 @@ fn help() -> &'static str {
      Adding an address grants those tools. Removing it takes them away. The mailbox file stays.
      `capabilities` prints address, account name, connected or missing, then the tools.
      With no entity, this program can use every account. It ships with no entities.
-     LUCINAMAIL_ENTITY or --entity limits the run to that entity's addresses and actions.
-     `lucinamail open` is the desk: create an entity, then add or remove an address and its tools.
-     LUCINAMAIL_DIR overrides the folder.
-     On Juno the folder is /data/lucina/mail. On Linux it is ~/.config/lucinamail.
-     On macOS it is ~/Library/Application Support/LucinaMail. On Windows it is %APPDATA%\\LucinaMail.
+     LUCIMAIL_ENTITY or --entity limits the run to that entity's addresses and actions.
+     `lucimail open` is the desk: create an entity, then add or remove an address and its tools.
+     LUCIMAIL_DIR overrides the folder.
+     On Juno the folder is /data/lucina/mail. On Linux it is ~/.config/lucimail.
+     On macOS it is ~/Library/Application Support/LuciMail. On Windows it is %APPDATA%\\LuciMail.
      A password account has user and password. A Gmail sign-in has auth=xoauth2, refresh_token, client_id and client_secret.
-     Outlook is `lucinamail login outlook <email>`. That writes protocol=graph. The client id is read from LUCINAMAIL_OUTLOOK_CLIENT_ID. client_secret may be empty.
-     Gmail is `lucinamail login gmail <email>`. That is IMAP XOAUTH2: the browser signs in, and the code returns to this machine. LUCINAMAIL_GMAIL_CLIENT_ID overrides the built-in mail client.
+     Outlook is `lucimail login outlook <email>`. That writes protocol=graph. The client id is read from LUCIMAIL_OUTLOOK_CLIENT_ID. client_secret may be empty.
+     Gmail is `lucimail login gmail <email>`. That is IMAP XOAUTH2: the browser signs in, and the code returns to this machine. LUCIMAIL_GMAIL_CLIENT_ID overrides the built-in mail client.
      A folder is inbox, sent, drafts, junk, or trash.
      `attachments` names the files on one message. `attachment` reads one pdf or text file.
      Files on a message in Junk or Deleted stay closed, and so does anything that is not a pdf or a text file."
@@ -191,7 +191,7 @@ fn show_entity(scope: &Scope, name: &str) -> Result<(), String> {
 
 fn status(scope: &Scope) -> Result<(), String> {
     let dir = mail_dir();
-    println!("LucinaMail 0.1.0");
+    println!("LuciMail 0.1.0");
     let accounts = scope.visible(load_all(&dir)?);
     if accounts.is_empty() {
         println!("No account in {}.", dir.display());

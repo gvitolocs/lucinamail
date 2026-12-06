@@ -1,4 +1,4 @@
-//! The LucinaMail desk. It ships with no entities. You create one, then connect
+//! The LuciMail desk. It ships with no entities. You create one, then connect
 //! an address to it and choose what that entity may do with that address.
 
 use std::io::{Read, Write};
@@ -28,7 +28,7 @@ fn sign_in() -> &'static Mutex<Option<SignIn>> {
 
 pub fn serve(dir: &Path) -> Result<(), String> {
     let listener = TcpListener::bind(("127.0.0.1", PORT)).map_err(|e| format!("the desk: {e}"))?;
-    println!("LucinaMail  http://127.0.0.1:{PORT}");
+    println!("LuciMail  http://127.0.0.1:{PORT}");
     for conn in listener.incoming() {
         let mut conn = match conn {
             Ok(conn) => conn,
@@ -52,7 +52,11 @@ fn handle(dir: &Path, conn: &mut TcpStream) -> Result<(), String> {
     let mut parts = request.split_whitespace();
     let method = parts.next().unwrap_or("");
     let path = parts.next().unwrap_or("/");
-    let form = if method == "POST" { parse_form(body) } else { Vec::new() };
+    let form = if method == "POST" {
+        parse_form(body)
+    } else {
+        Vec::new()
+    };
     let (status, kind, payload) = route(dir, method, path, &form)?;
     write_response(conn, status, kind, &payload)
 }
@@ -137,8 +141,16 @@ fn connect(dir: &Path, form: &[(String, String)]) -> Result<(), String> {
     let kind = field(form, "kind").unwrap_or_default();
     match kind.as_str() {
         "outlook" => start_outlook(&address),
-        "gmail" => write_password_account(dir, &address, "imap.gmail.com:993", "smtp.gmail.com:465", form),
-        "zoho" => write_password_account(dir, &address, "imap.zoho.eu:993", "smtp.zoho.eu:465", form),
+        "gmail" => write_password_account(
+            dir,
+            &address,
+            "imap.gmail.com:993",
+            "smtp.gmail.com:465",
+            form,
+        ),
+        "zoho" => {
+            write_password_account(dir, &address, "imap.zoho.eu:993", "smtp.zoho.eu:465", form)
+        }
         _ => Ok(()),
     }
 }
@@ -189,7 +201,12 @@ fn finish_outlook(address: String, client_id: String, device_code: String, inter
     }
 }
 
-fn write_graph_account(dir: &Path, address: &str, client_id: &str, refresh: &str) -> Result<(), String> {
+fn write_graph_account(
+    dir: &Path,
+    address: &str,
+    client_id: &str,
+    refresh: &str,
+) -> Result<(), String> {
     let name = outlook::account_name(address)?;
     let path = dir.join(format!("{name}.account"));
     write_private(&path, &outlook::account_file(address, client_id, refresh))
@@ -208,7 +225,8 @@ fn write_password_account(
     }
     let name = outlook::account_name(address)?;
     let path = dir.join(format!("{name}.account"));
-    let text = format!("user={address}\nauth=password\npassword={password}\nimap={imap}\nsmtp={smtp}\n");
+    let text =
+        format!("user={address}\nauth=password\npassword={password}\nimap={imap}\nsmtp={smtp}\n");
     write_private(&path, &text)
 }
 
@@ -220,7 +238,8 @@ fn write_private(path: &Path, text: &str) -> Result<(), String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+            .map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -248,7 +267,8 @@ fn entity_json(entity: &Entity, accounts: &[Account]) -> String {
             out.push(',');
         }
         let connected = accounts.iter().any(|a| {
-            a.user.eq_ignore_ascii_case(&grant.address) || a.name.eq_ignore_ascii_case(&grant.address)
+            a.user.eq_ignore_ascii_case(&grant.address)
+                || a.name.eq_ignore_ascii_case(&grant.address)
         });
         let actions = grant
             .actions
@@ -303,7 +323,9 @@ fn decode(text: &str) -> String {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(v) = u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or(""), 16) {
+            if let Ok(v) =
+                u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or(""), 16)
+            {
                 out.push(v);
                 i += 3;
                 continue;
@@ -345,7 +367,7 @@ fn page() -> &'static str {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LucinaMail</title>
+<title>LuciMail</title>
 <style>
   :root { --ink:#1a1714; --paper:#f3ecdf; --line:#d9cbb8; --copper:#b5522a; --quiet:#6f655b; }
   * { box-sizing: border-box; }
@@ -375,7 +397,7 @@ fn page() -> &'static str {
 <body>
 <header>
   <div>
-    <div class="mark">LucinaMail</div>
+    <div class="mark">LuciMail</div>
     <h1>Who may use which address.</h1>
     <p class="empty">An address you add can use the tools you tick. An address you remove loses them. The mailbox stays on this machine.</p>
   </div>
@@ -508,7 +530,7 @@ mod tests {
     use crate::entity::{self, Action, Entity};
 
     fn dir(name: &str) -> std::path::PathBuf {
-        let root = std::env::temp_dir().join(format!("lucinamail-{name}-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("lucimail-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         entity::save(

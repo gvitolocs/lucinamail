@@ -797,7 +797,7 @@ mod tests {
                 references: vec![],
                 thread: None,
             },
-            rfc_message_id: "<a@lucinamail.invalid>".into(),
+            rfc_message_id: "<a@lucimail.invalid>".into(),
         };
         assert!(fixture.send(message.clone()).is_err());
         assert_eq!(fixture.send(message).unwrap().state, SendState::Sent);

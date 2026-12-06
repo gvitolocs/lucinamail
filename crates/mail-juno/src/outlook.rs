@@ -1,6 +1,6 @@
 //! Outlook signs Microsoft 365 mail in with a device code for Microsoft Graph.
-//! The client id is read from `LUCINAMAIL_OUTLOOK_CLIENT_ID`. Graph is how
-//! LucinaMail lists folders, reads a message, and sends. The same family of
+//! The client id is read from `LUCIMAIL_OUTLOOK_CLIENT_ID`. Graph is how
+//! LuciMail lists folders, reads a message, and sends. The same family of
 //! clients also names `https://outlook.office365.com/EWS/Exchange.asmx`; Graph
 //! covers the mailbox commands this program already has.
 
@@ -23,9 +23,9 @@ pub const GRAPH_SCOPE: &str = "offline_access https://graph.microsoft.com/Mail.R
 
 /// Client id for the Outlook device-code sign-in. Empty and unset are both an error.
 pub fn outlook_client_id() -> Result<String, String> {
-    let id = std::env::var("LUCINAMAIL_OUTLOOK_CLIENT_ID").unwrap_or_default();
+    let id = std::env::var("LUCIMAIL_OUTLOOK_CLIENT_ID").unwrap_or_default();
     if id.is_empty() {
-        return Err("LUCINAMAIL_OUTLOOK_CLIENT_ID is empty".into());
+        return Err("LUCIMAIL_OUTLOOK_CLIENT_ID is empty".into());
     }
     Ok(id)
 }

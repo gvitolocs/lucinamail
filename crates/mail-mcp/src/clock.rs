@@ -1,6 +1,6 @@
 //! `get_current_date`, with no calendar database.
 //!
-//! The Zero version formatted the server's local clock. LucinaMail runs on the
+//! The Zero version formatted the server's local clock. LuciMail runs on the
 //! user's desktop, so the tool reports UTC and lets the caller ask for a whole
 //! hour offset. The conversion is pure arithmetic on unix seconds: no chrono in
 //! the public API, no time-zone database, no invented endpoint.
