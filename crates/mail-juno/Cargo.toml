@@ -1,6 +1,6 @@
 [package]
-name = "lucinamail"
-description = "LucinaMail: the independent mail program, also part of the Lucina app. Installs on Juno, macOS, Linux and Windows."
+name = "lucimail"
+description = "LuciMail: the independent mail program, also part of the Lucina app. Installs on Juno, macOS, Linux and Windows."
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -8,7 +8,7 @@ version.workspace = true
 authors.workspace = true
 
 [[bin]]
-name = "lucinamail"
+name = "lucimail"
 path = "src/main.rs"
 
 [dependencies]

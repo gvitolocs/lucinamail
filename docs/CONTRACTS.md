@@ -1,4 +1,4 @@
-# LucinaMail contracts
+# LuciMail contracts
 
 This is the implementation plan, written as contracts. A contract is the whole assignment for one Qoder-free lane. The lane implements that contract in its own worktree and does not edit the main checkout, `docs/CONTRACTS.md`, or `crates/mail-core`.
 
@@ -96,7 +96,7 @@ Flow
 
 Token store
 
-- Refresh token goes to the `keyring` 4 entry `lucinamail` / `gmail-refresh/<account-id>`.
+- Refresh token goes to the `keyring` 4 entry `lucimail` / `gmail-refresh/<account-id>`.
 - If the keyring returns an error, return that error. Do not write the token to disk.
 - Access token stays in a memory struct.
 - `revoke` calls Google's revoke endpoint and deletes the keyring entry even if revoke fails after the local delete is the user's disconnect. Disconnect must remove the local credential.
@@ -133,7 +133,7 @@ Tests use a local fake, not the network: one paginated list, one history page pa
 
 Real Gmail is opt-in and documented, not required for the tests. Manual steps, for the lead, not for this lane:
 
-1. Create a Google Cloud project named LucinaMail.
+1. Create a Google Cloud project named LuciMail.
 2. Enable the Gmail API.
 3. Configure the OAuth consent screen as External and add the test user.
 4. Create an OAuth client of type Desktop app.
@@ -209,7 +209,7 @@ Tests: the three examples in the product brief (`from:github.com is:unread`, `su
 
 Owns `apps/desktop` only. Dioxus 0.7.10, feature `desktop`. No 0.8 alpha. No extra web framework.
 
-The window matches the three-column layout: sidebar, message list, reader. Dark theme is the default. Strings are the ones in the product sketch: LucinaMail, Search, Compose, Favorites (All inboxes, Starred, Snoozed, Drafts, Sent, Archive, Trash), Accounts, and a Lucina Intelligence card that shows a summary only when one is already stored. The card does not call a model.
+The window matches the three-column layout: sidebar, message list, reader. Dark theme is the default. Strings are the ones in the product sketch: LuciMail, Search, Compose, Favorites (All inboxes, Starred, Snoozed, Drafts, Sent, Archive, Trash), Accounts, and a Lucina Intelligence card that shows a summary only when one is already stored. The card does not call a model.
 
 Invariants
 
@@ -225,7 +225,7 @@ Do not add animations, remote fonts, or a second WebView.
 
 ## C09 — CLI
 
-Owns `apps/cli` only. Binary name `lucinamail`.
+Owns `apps/cli` only. Binary name `lucimail`.
 
 Subcommands: `doctor`, `accounts list`, `sync`, `inbox`, `search`, `message show`, `draft create`, `diagnostics`, `mcp`.
 

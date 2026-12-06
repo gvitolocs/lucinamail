@@ -1,6 +1,6 @@
 [package]
 name = "mail-core"
-description = "Frozen LucinaMail domain contract C01"
+description = "Frozen LuciMail domain contract C01"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true

@@ -632,7 +632,7 @@ fn outgoing(remote_id: Option<&str>) -> OutgoingMessage {
                 remote_id: "t7".to_string(),
             }),
         },
-        rfc_message_id: "<mine@lucinamail.local>".to_string(),
+        rfc_message_id: "<mine@lucimail.local>".to_string(),
     }
 }
 
@@ -645,7 +645,7 @@ fn a_send_is_not_retried_after_a_server_error() {
     let receipt = block_on(h.client.send_message(outgoing(None))).expect("receipt");
     assert_eq!(receipt.state, SendState::DeliveryUnknown);
     assert_eq!(receipt.remote_id, None);
-    assert_eq!(receipt.rfc_message_id, "<mine@lucinamail.local>");
+    assert_eq!(receipt.rfc_message_id, "<mine@lucimail.local>");
     assert_eq!(
         h.transport.calls(),
         1,
@@ -711,7 +711,7 @@ fn an_accepted_send_reports_the_gmail_message_id() {
     let decoded = crate::codec::decode_base64url(raw).expect("base64url");
     let text = String::from_utf8(decoded).expect("utf-8");
     assert!(text.contains("In-Reply-To: <parent@x.test>"), "{text}");
-    assert!(text.contains("Message-ID: <mine@lucinamail.local>"), "{text}");
+    assert!(text.contains("Message-ID: <mine@lucimail.local>"), "{text}");
     assert!(text.contains("To: someone@x.test"), "{text}");
 }
 

@@ -1,6 +1,6 @@
 //! The six writer tools. None of them does anything without a [`Grant`].
 //!
-//! Zero gated a write behind a row in a remote approval table. LucinaMail has no
+//! Zero gated a write behind a row in a remote approval table. LuciMail has no
 //! such row, so the gate is local: the caller hands in a [`Grant`] naming this
 //! tool and this account, and every other path returns
 //! `Unsupported("permission required")`. There is no argument that means
@@ -183,7 +183,7 @@ impl ModifyOut {
 /// and cannot resolve, so nothing can ever be delivered there.
 pub fn local_message_id(account: &AccountId, now: i64, subject: &str, body: &str) -> String {
     format!(
-        "<{:016x}{:016x}@lucinamail.invalid>",
+        "<{:016x}{:016x}@lucimail.invalid>",
         fnv(&account.as_str().to_ascii_lowercase()),
         fnv(&format!("{now}\u{1}{subject}\u{1}{body}"))
     )
@@ -896,7 +896,7 @@ mod tests {
         let grant = grant_for(ToolName::SendEmail, personal());
         let receipt = tools.send_email(args.clone(), &grant).unwrap();
         assert_eq!(receipt.state, SendState::Sent);
-        assert!(receipt.rfc_message_id.ends_with("@lucinamail.invalid"));
+        assert!(receipt.rfc_message_id.ends_with("@lucimail.invalid"));
         assert_eq!(fixture.sent().len(), 1);
 
         fixture.fail_next_send(MailError::Transient("socket closed".into()));
@@ -937,7 +937,7 @@ mod tests {
         assert_ne!(first, local_message_id(&personal(), 11, "Kickoff", "body"));
         assert_ne!(first, local_message_id(&work(), 10, "Kickoff", "body"));
         assert!(first.starts_with('<') && first.ends_with(">"));
-        assert!(first.ends_with("@lucinamail.invalid"), "{first}");
+        assert!(first.ends_with("@lucimail.invalid"), "{first}");
         assert!(!first.contains("http"));
     }
 
