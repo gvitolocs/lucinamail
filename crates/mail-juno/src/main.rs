@@ -1,4 +1,4 @@
-//! LucinaMail. One program for the inbox, one message, and sending.
+//! LuciMail. One program for the inbox, one message, and sending.
 //! It is part of the Lucina app, and it also installs on its own on Juno, macOS, Linux and Windows.
 
 mod account;
@@ -11,14 +11,16 @@ use std::process::ExitCode;
 
 use account::{load_all, load_named, mail_dir};
 use chrono::{DateTime, Utc};
-use mail_core::{AccountId, FolderKind, Message, MessageBody, MessageKey, MessageSummary, ThreadKey};
+use mail_core::{
+    AccountId, FolderKind, Message, MessageBody, MessageKey, MessageSummary, ThreadKey,
+};
 use proto::Attachment;
 
 fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("lucinamail: {e}");
+            eprintln!("lucimail: {e}");
             ExitCode::from(1)
         }
     }
@@ -60,23 +62,23 @@ fn run() -> Result<(), String> {
 }
 
 fn help() -> &'static str {
-    "LucinaMail\n\
+    "LuciMail\n\
      \n\
-     lucinamail                 accounts on this machine\n\
-     lucinamail probe           speak TLS to Gmail and print the greeting\n\
-     lucinamail list [account] [count]\n\
-     lucinamail read <account> <uid>\n\
-     lucinamail send <account> <to> <subject> <body words...> [--attach=file]\n\
+     lucimail                 accounts on this machine\n\
+     lucimail probe           speak TLS to Gmail and print the greeting\n\
+     lucimail list [account] [count]\n\
+     lucimail read <account> <uid>\n\
+     lucimail send <account> <to> <subject> <body words...> [--attach=file]\n\
      \n\
-     An account is a <name>.account file. LUCINAMAIL_DIR overrides the folder.
-     On Juno the folder is /data/lucina/mail. On Linux it is ~/.config/lucinamail.
-     On macOS it is ~/Library/Application Support/LucinaMail. On Windows it is %APPDATA%\\LucinaMail.
+     An account is a <name>.account file. LUCIMAIL_DIR overrides the folder.
+     On Juno the folder is /data/lucina/mail. On Linux it is ~/.config/lucimail.
+     On macOS it is ~/Library/Application Support/LuciMail. On Windows it is %APPDATA%\\LuciMail.
      A password account has user and password. A Gmail sign-in has auth=xoauth2, refresh_token, client_id and client_secret. Outlook uses the same sign-in with token set to the Microsoft address, and client_secret may be empty."
 }
 
 fn status() -> Result<(), String> {
     let dir = mail_dir();
-    println!("LucinaMail 0.1.0");
+    println!("LuciMail 0.1.0");
     let accounts = load_all(&dir)?;
     if accounts.is_empty() {
         println!("No account in {}.", dir.display());

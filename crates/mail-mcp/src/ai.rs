@@ -1,7 +1,7 @@
 //! The AI path, which is off until the user turns a knob.
 //!
 //! Zero chose its models from deployment environment variables and called a
-//! hosted router. LucinaMail does neither: this crate selects no model,
+//! hosted router. LuciMail does neither: this crate selects no model,
 //! downloads nothing, and starts no GPU process. `summarize_thread` stays
 //! `Unsupported` until the user sets a base URL for an OpenAI-compatible
 //! endpoint they run themselves, and the HTTP call is made by the host through

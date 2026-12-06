@@ -114,10 +114,7 @@ pub fn b64_decode(text: &str) -> Result<Vec<u8>, String> {
             _ => Err(format!("bad base64 byte {c}")),
         }
     }
-    let bytes: Vec<u8> = text
-        .bytes()
-        .filter(|b| !b.is_ascii_whitespace())
-        .collect();
+    let bytes: Vec<u8> = text.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
     if bytes.len() % 4 != 0 {
         return Err("base64 length is not a multiple of 4".into());
     }
@@ -149,7 +146,9 @@ fn qp_decode(text: &str) -> String {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'=' && i + 2 < bytes.len() {
-            if let Ok(v) = u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or(""), 16) {
+            if let Ok(v) =
+                u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or(""), 16)
+            {
                 out.push(v);
                 i += 3;
                 continue;
@@ -246,11 +245,7 @@ fn multipart_plain(content_type: &str, body: &str, boundary: &str) -> String {
         }
     }
     let _ = content_type;
-    plain
-        .or(html)
-        .unwrap_or_default()
-        .trim()
-        .to_string()
+    plain.or(html).unwrap_or_default().trim().to_string()
 }
 
 fn boundary_of(content_type: &str) -> Option<String> {
@@ -333,7 +328,7 @@ pub fn rfc822(message: &Outgoing<'_>) -> String {
             body = dot_stuff(message.body),
         );
     }
-    let boundary = "lucinamail-boundary";
+    let boundary = "lucimail-boundary";
     let mut out = format!(
         "From: {from}\r\nTo: {to}\r\nSubject: {subject}\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary={boundary}\r\n\r\n",
         from = message.from,
@@ -376,10 +371,7 @@ mod tests {
         assert_eq!(literal_len("* 1 FETCH (BODY[] {4}\r\n"), Some(4));
         assert_eq!(literal_len("* SEARCH 1 2\r\n"), None);
         assert_eq!(search_uids("* SEARCH 10 11 12\r\n"), vec![10, 11, 12]);
-        assert_eq!(
-            decode_words("=?UTF-8?Q?Din_bestilling?="),
-            "Din bestilling"
-        );
+        assert_eq!(decode_words("=?UTF-8?Q?Din_bestilling?="), "Din bestilling");
         assert_eq!(
             decode_words("=?utf-8?b?TsOmc3RlbiBmw6ZyZGlnIQ==?= more"),
             "Næsten færdig! more"

@@ -1,4 +1,4 @@
-//! The one trait this crate needs from the rest of LucinaMail.
+//! The one trait this crate needs from the rest of LuciMail.
 //!
 //! `mail-mcp` owns no database and speaks to no provider. It reads and writes
 //! through [`MailSource`], which the host implements over `mail-storage` and
