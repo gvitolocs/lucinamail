@@ -26,19 +26,44 @@ pub struct Account {
     pub smtp_port: u16,
 }
 
-/// Where account files live. `LUCINAMAIL_DIR` wins. On Juno, where
+/// Where account files live. `LUCIMAIL_DIR` wins. On Juno, where
 /// `/data/lucina` exists, the folder is `/data/lucina/mail`. A desktop install
 /// uses its own folder and does not look there.
 pub fn mail_dir() -> PathBuf {
-    choose_mail_dir(
-        std::env::var_os("LUCINAMAIL_DIR").as_deref(),
+    let override_dir =
+        std::env::var_os("LUCIMAIL_DIR").or_else(|| std::env::var_os("LUCINAMAIL_DIR"));
+    let host = this_host();
+    let chosen = choose_mail_dir(
+        override_dir.as_deref(),
         std::env::var_os("APPDATA").as_deref(),
         std::env::var_os("XDG_CONFIG_HOME").as_deref(),
         std::env::var_os("HOME")
             .or_else(|| std::env::var_os("USERPROFILE"))
             .as_deref(),
-        this_host(),
-    )
+        host,
+    );
+    if override_dir.is_some() {
+        return chosen;
+    }
+    kept_folder(chosen, host)
+}
+
+/// Accounts signed in under the previous folder name stay there.
+fn kept_folder(chosen: PathBuf, host: Host) -> PathBuf {
+    let Some(name) = chosen.file_name().and_then(|n| n.to_str()) else {
+        return chosen;
+    };
+    let old_name = match (host, name) {
+        (Host::Linux, "lucimail") => "lucinamail",
+        (Host::Mac | Host::Windows, "LuciMail") => "LucinaMail",
+        _ => return chosen,
+    };
+    let old = chosen.with_file_name(old_name);
+    if !chosen.exists() && old.exists() {
+        old
+    } else {
+        chosen
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -62,23 +87,23 @@ pub fn choose_mail_dir(
     match host {
         Host::Juno => PathBuf::from("/data/lucina/mail"),
         Host::Windows => appdata
-            .map(|dir| PathBuf::from(dir).join("LucinaMail"))
-            .unwrap_or_else(|| PathBuf::from("LucinaMail")),
+            .map(|dir| PathBuf::from(dir).join("LuciMail"))
+            .unwrap_or_else(|| PathBuf::from("LuciMail")),
         Host::Mac => home
             .map(|dir| {
                 PathBuf::from(dir)
                     .join("Library")
                     .join("Application Support")
-                    .join("LucinaMail")
+                    .join("LuciMail")
             })
-            .unwrap_or_else(|| PathBuf::from("LucinaMail")),
+            .unwrap_or_else(|| PathBuf::from("LuciMail")),
         Host::Linux => {
             if let Some(dir) = xdg {
-                PathBuf::from(dir).join("lucinamail")
+                PathBuf::from(dir).join("lucimail")
             } else if let Some(dir) = home {
-                PathBuf::from(dir).join(".config").join("lucinamail")
+                PathBuf::from(dir).join(".config").join("lucimail")
             } else {
-                PathBuf::from("lucinamail")
+                PathBuf::from("lucimail")
             }
         }
     }
@@ -321,15 +346,15 @@ mod tests {
                 Some(OsStr::new("/home/a")),
                 Host::Linux
             ),
-            PathBuf::from("/xdg/lucinamail")
+            PathBuf::from("/xdg/lucimail")
         );
         assert_eq!(
             choose_mail_dir(None, None, None, Some(OsStr::new("/home/a")), Host::Linux),
-            PathBuf::from("/home/a/.config/lucinamail")
+            PathBuf::from("/home/a/.config/lucimail")
         );
         assert_eq!(
             choose_mail_dir(None, None, None, Some(OsStr::new("/Users/a")), Host::Mac),
-            PathBuf::from("/Users/a/Library/Application Support/LucinaMail")
+            PathBuf::from("/Users/a/Library/Application Support/LuciMail")
         );
         assert_eq!(
             choose_mail_dir(
@@ -339,7 +364,7 @@ mod tests {
                 None,
                 Host::Windows
             ),
-            PathBuf::from("C:\\Users\\a\\AppData\\Roaming").join("LucinaMail")
+            PathBuf::from("C:\\Users\\a\\AppData\\Roaming").join("LuciMail")
         );
     }
 }

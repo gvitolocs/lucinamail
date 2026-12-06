@@ -1,6 +1,6 @@
 [package]
 name = "mail-screen"
-description = "LucinaMail screen state for the inbox, the reader and compose (lane zf-r004)"
+description = "LuciMail screen state for the inbox, the reader and compose (lane zf-r004)"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"

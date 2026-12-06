@@ -198,7 +198,7 @@ fn same(left: &str, right: &str) -> bool {
 }
 
 pub fn render(entity: &Entity) -> String {
-    let mut text = String::from("# LucinaMail entity\n");
+    let mut text = String::from("# LuciMail entity\n");
     for grant in &entity.grants {
         text.push_str("grant ");
         text.push_str(&grant.address);
@@ -229,7 +229,12 @@ pub fn save(dir: &Path, entity: &Entity) -> Result<std::path::PathBuf, String> {
     Ok(path)
 }
 
-pub fn add_grant(dir: &Path, name: &str, address: &str, actions: &[Action]) -> Result<Entity, String> {
+pub fn add_grant(
+    dir: &Path,
+    name: &str,
+    address: &str,
+    actions: &[Action],
+) -> Result<Entity, String> {
     if !valid_name(name) {
         return Err(format!("bad entity name {name}"));
     }
@@ -239,11 +244,23 @@ pub fn add_grant(dir: &Path, name: &str, address: &str, actions: &[Action]) -> R
     });
     let line = format!(
         "grant {address} {}",
-        actions.iter().map(|a| a.name()).collect::<Vec<_>>().join(" ")
+        actions
+            .iter()
+            .map(|a| a.name())
+            .collect::<Vec<_>>()
+            .join(" ")
     );
     let parsed = Entity::parse(name, &line)?;
-    let grant = parsed.grants.into_iter().next().ok_or("grant needs an action")?;
-    if let Some(existing) = entity.grants.iter_mut().find(|g| same(&g.address, &grant.address)) {
+    let grant = parsed
+        .grants
+        .into_iter()
+        .next()
+        .ok_or("grant needs an action")?;
+    if let Some(existing) = entity
+        .grants
+        .iter_mut()
+        .find(|g| same(&g.address, &grant.address))
+    {
         for action in grant.actions {
             if !existing.actions.contains(&action) {
                 existing.actions.push(action);
@@ -258,18 +275,35 @@ pub fn add_grant(dir: &Path, name: &str, address: &str, actions: &[Action]) -> R
 
 /// Replace what an entity may do with one address. The actions named here are
 /// the whole set: one that is left out is no longer granted.
-pub fn set_grant(dir: &Path, name: &str, address: &str, actions: &[Action]) -> Result<Entity, String> {
+pub fn set_grant(
+    dir: &Path,
+    name: &str,
+    address: &str,
+    actions: &[Action],
+) -> Result<Entity, String> {
     if !valid_name(name) {
         return Err(format!("bad entity name {name}"));
     }
     let mut entity = load_named(dir, name)?;
     let line = format!(
         "grant {address} {}",
-        actions.iter().map(|a| a.name()).collect::<Vec<_>>().join(" ")
+        actions
+            .iter()
+            .map(|a| a.name())
+            .collect::<Vec<_>>()
+            .join(" ")
     );
     let parsed = Entity::parse(name, &line)?;
-    let grant = parsed.grants.into_iter().next().ok_or("grant needs an action")?;
-    if let Some(existing) = entity.grants.iter_mut().find(|g| same(&g.address, &grant.address)) {
+    let grant = parsed
+        .grants
+        .into_iter()
+        .next()
+        .ok_or("grant needs an action")?;
+    if let Some(existing) = entity
+        .grants
+        .iter_mut()
+        .find(|g| same(&g.address, &grant.address))
+    {
         existing.actions = grant.actions;
     } else {
         entity.grants.push(grant);
@@ -298,7 +332,12 @@ pub fn remove_grant(dir: &Path, name: &str, address: &str) -> Result<Entity, Str
 
 /// One capability line: address, account file name, connected or missing, then
 /// the Lucina tools that address unlocks.
-pub fn capability_line(address: &str, account_name: &str, connected: bool, actions: &[Action]) -> String {
+pub fn capability_line(
+    address: &str,
+    account_name: &str,
+    connected: bool,
+    actions: &[Action],
+) -> String {
     let state = if connected { "connected" } else { "missing" };
     format!(
         "{address}\t{account_name}\t{state}\t{}",
@@ -390,7 +429,9 @@ pub fn command_words() -> Result<(Scope, Vec<String>), String> {
         words.extend(args);
         break;
     }
-    let from_env = std::env::var("LUCINAMAIL_ENTITY").ok().filter(|s| !s.is_empty());
+    let from_env = std::env::var("LUCIMAIL_ENTITY")
+        .ok()
+        .filter(|s| !s.is_empty());
     if let (Some(flag), Some(env)) = (&from_flag, &from_env) {
         if !same(flag, env) {
             return Err(format!("entity is already {env}"));
@@ -473,11 +514,17 @@ mod tests {
 
     #[test]
     fn a_saved_entity_comes_back_with_the_same_grants() {
-        let root = std::env::temp_dir().join(format!("lucinamail-entity-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("lucimail-entity-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         assert!(load_all(&root).unwrap().is_empty());
-        add_grant(&root, "Desk", "ada@example.com", &[Action::List, Action::Read]).unwrap();
+        add_grant(
+            &root,
+            "Desk",
+            "ada@example.com",
+            &[Action::List, Action::Read],
+        )
+        .unwrap();
         let loaded = load_named(&root, "Desk").unwrap();
         assert!(loaded.allows(&account("desk", "ada@example.com"), Action::Read));
         assert!(!loaded.allows(&account("desk", "ada@example.com"), Action::Send));
@@ -487,10 +534,7 @@ mod tests {
     #[test]
     fn the_owner_is_not_an_entity_and_sees_every_account() {
         let scope = Scope::owner();
-        let accounts = vec![
-            account("a", "a@example.com"),
-            account("b", "b@example.com"),
-        ];
+        let accounts = vec![account("a", "a@example.com"), account("b", "b@example.com")];
         assert_eq!(scope.visible(accounts).len(), 2);
         assert!(scope
             .require(&account("a", "a@example.com"), Action::Send)
@@ -499,7 +543,7 @@ mod tests {
 
     #[test]
     fn setting_capabilities_replaces_them_and_removing_an_address_drops_it() {
-        let root = std::env::temp_dir().join(format!("lucinamail-grant-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("lucimail-grant-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         save(
@@ -539,7 +583,9 @@ mod tests {
         let lines = capability_lines(&scope, &[signed_in]);
         assert_eq!(
             lines,
-            vec!["ada@example.com\tada\tconnected\tmail_list mail_read mail_attachment".to_string()]
+            vec![
+                "ada@example.com\tada\tconnected\tmail_list mail_read mail_attachment".to_string()
+            ]
         );
         let missing = capability_lines(
             &Scope {

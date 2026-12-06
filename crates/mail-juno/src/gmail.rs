@@ -33,7 +33,7 @@ struct Client {
 }
 
 fn client() -> Client {
-    let id = std::env::var("LUCINAMAIL_GMAIL_CLIENT_ID").unwrap_or_default();
+    let id = std::env::var("LUCIMAIL_GMAIL_CLIENT_ID").unwrap_or_default();
     if id.is_empty() {
         return Client {
             id: MAIL_CLIENT_ID.into(),
@@ -42,7 +42,7 @@ fn client() -> Client {
     }
     Client {
         id,
-        secret: std::env::var("LUCINAMAIL_GMAIL_CLIENT_SECRET").unwrap_or_default(),
+        secret: std::env::var("LUCIMAIL_GMAIL_CLIENT_SECRET").unwrap_or_default(),
     }
 }
 

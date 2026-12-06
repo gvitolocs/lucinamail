@@ -144,7 +144,7 @@ impl Grant {
     ///
     /// ```text
     /// # one line per rule, no wildcards beyond `account *`
-    /// lucinamail-grant v1
+    /// lucimail-grant v1
     /// tool send_email
     /// account personal
     /// expires 1800000000
@@ -166,9 +166,9 @@ impl Grant {
                 continue;
             }
             if !header_seen {
-                if line != "lucinamail-grant v1" {
+                if line != "lucimail-grant v1" {
                     return Err(MailError::Permanent(format!(
-                        "grant file must start with `lucinamail-grant v1`, line {}: `{line}`",
+                        "grant file must start with `lucimail-grant v1`, line {}: `{line}`",
                         index + 1
                     )));
                 }
@@ -364,7 +364,7 @@ mod tests {
 
     #[test]
     fn a_grant_file_parses_into_the_same_grant_as_code() {
-        let text = "# my rules\nlucinamail-grant v1\ntool send_email\ntool send_email\naccount personal\n";
+        let text = "# my rules\nlucimail-grant v1\ntool send_email\ntool send_email\naccount personal\n";
         let from_file = Grant::parse(text).unwrap();
         assert_eq!(from_file, Grant::one(ToolName::SendEmail, account("personal")));
     }
@@ -372,16 +372,16 @@ mod tests {
     #[test]
     fn a_grant_file_naming_an_unknown_tool_is_refused_whole() {
         for text in [
-            "lucinamail-grant v1\ntool drop_everything\naccount personal\n",
-            "lucinamail-grant v1\ntool list_threads\naccount personal\n",
-            "lucinamail-grant v1\ntrust yes\n",
+            "lucimail-grant v1\ntool drop_everything\naccount personal\n",
+            "lucimail-grant v1\ntool list_threads\naccount personal\n",
+            "lucimail-grant v1\ntrust yes\n",
             "tool send_email\naccount personal\n",
-            "lucinamail-grant v2\ntool send_email\n",
-            "lucinamail-grant v1\ntool send_email\nexpires soon\n",
-            "lucinamail-grant v1\ntool send_email\naccount *\naccount personal\n",
-            "lucinamail-grant v1\ntool send_email\naccount personal\naccount *\n",
-            "lucinamail-grant v1\ntool send_email\naccount\n",
-            "lucinamail-grant v1\ntool send_email\naccount ../etc\n",
+            "lucimail-grant v2\ntool send_email\n",
+            "lucimail-grant v1\ntool send_email\nexpires soon\n",
+            "lucimail-grant v1\ntool send_email\naccount *\naccount personal\n",
+            "lucimail-grant v1\ntool send_email\naccount personal\naccount *\n",
+            "lucimail-grant v1\ntool send_email\naccount\n",
+            "lucimail-grant v1\ntool send_email\naccount ../etc\n",
         ] {
             let err = Grant::parse(text).expect_err("must fail closed");
             assert!(matches!(err, MailError::Permanent(_)), "{text} -> {err}");
@@ -395,7 +395,7 @@ mod tests {
             return;
         };
         let path = dir.join("shared-grant");
-        write_file(&path, "lucinamail-grant v1\ntool send_email\naccount *\n", 0o644);
+        write_file(&path, "lucimail-grant v1\ntool send_email\naccount *\n", 0o644);
         let err = Grant::load(&path).expect_err("world-readable grant is not a grant");
         assert!(
             matches!(&err, MailError::Permanent(text) if text.contains("other users")),
@@ -404,7 +404,7 @@ mod tests {
         let private = dir.join("private-grant");
         write_file(
             &private,
-            "lucinamail-grant v1\ntool send_email\naccount *\n",
+            "lucimail-grant v1\ntool send_email\naccount *\n",
             0o600,
         );
         assert!(Grant::load(&private).is_ok());

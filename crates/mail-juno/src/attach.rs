@@ -115,15 +115,13 @@ pub fn refuse(file: &File, in_junk_or_trash: bool) -> Option<&'static str> {
     match kind(file) {
         Kind::Document => None,
         Kind::Inline => Some("an inline picture stays closed"),
-        Kind::Closed => {
-            Some("LucinaMail reads a pdf or a text file, and leaves other files closed")
-        }
+        Kind::Closed => Some("LuciMail reads a pdf or a text file, and leaves other files closed"),
     }
 }
 
 pub fn text_of(name: &str, mime: &str, bytes: &[u8]) -> Result<String, String> {
     if !is_document(name, mime) {
-        return Err("LucinaMail reads a pdf or a text file, and leaves other files closed".into());
+        return Err("LuciMail reads a pdf or a text file, and leaves other files closed".into());
     }
     let text = if is_pdf(name, mime) {
         pdf_text(bytes)

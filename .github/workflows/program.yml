@@ -17,19 +17,19 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.85.0
       - name: Test
-        run: cargo test -p lucinamail
+        run: cargo test -p lucimail
       - name: Build the release binary
-        run: cargo build --release -p lucinamail
+        run: cargo build --release -p lucimail
       - name: Stage the binary
         shell: bash
         run: |
           mkdir -p dist
-          if [ -f target/release/lucinamail.exe ]; then
-            cp target/release/lucinamail.exe dist/
+          if [ -f target/release/lucimail.exe ]; then
+            cp target/release/lucimail.exe dist/
           else
-            cp target/release/lucinamail dist/
+            cp target/release/lucimail dist/
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: lucinamail-${{ matrix.os }}
+          name: lucimail-${{ matrix.os }}
           path: dist/

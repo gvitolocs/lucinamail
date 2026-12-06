@@ -1,4 +1,4 @@
-//! `mail-mcp` — the mail tools and assistant plumbing of LucinaMail (C12).
+//! `mail-mcp` — the mail tools and assistant plumbing of LuciMail (C12).
 //!
 //! This is the surface a local MCP client, or the secretary in the iOS app, uses
 //! to read mail and — only with an explicit local grant — to change it. It is a
