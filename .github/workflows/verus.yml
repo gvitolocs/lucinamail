@@ -10,14 +10,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install Verus 0.2026.11.02.8bf68ee
+      - name: Install Verus 0.2026.12.06.d8ac11a
         run: |
           set -euo pipefail
-          rustup toolchain install 1.99.1-x86_64-unknown-linux-gnu
-          release=0.2026.11.02.8bf68ee
+          rustup toolchain install 1.100.1-x86_64-unknown-linux-gnu
+          release=0.2026.12.06.d8ac11a
           curl -fsSL --retry 5 -o verus.zip \
             "https://github.com/verus-lang/verus/releases/download/release%2F${release}/verus-${release}-x86-linux.zip"
-          echo "f3a0119292df8855e4435da8130bee1873b0e6a60c306accf81a08ea687bba3c  verus.zip" | sha256sum -c
+          echo "48b15010f46aa5a8f9bf3452dd8729643db2b99bd536dc74367310e15a156d0e  verus.zip" | sha256sum -c
           unzip -q verus.zip
           ./verus-x86-linux/verus --version
       - name: Verify properties
